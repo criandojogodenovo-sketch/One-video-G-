@@ -243,6 +243,70 @@ object SpeedRampPlanner {
     fun outputDurationMs(clip: Clip): Long =
         planSegments(clip).sumOf { it.outputDurationMs }
 
+    /**
+     * v0.10.0 (AUDIT b): the ramp points of the two halves produced by
+     * splitting [clip] at source time [splitSourceMs] (the ramp-aware cut
+     * position, i.e. `trimStartMs + projectToItemLocalMs(clip, localMs)`).
+     *
+     * Splitting a ramped clip is NOT just two trims: each half keeps a ramp,
+     * but on its OWN constant-speed basis —
+     *  - the FIRST half shares the original domain origin (trimStart
+     *    unchanged), so its points keep their localTimeMs, clamped to the
+     *    cut's domain position [splitDomain] with the factor interpolated
+     *    there;
+     *  - the SECOND half's domain origin moves to the cut, so every point
+     *    shifts by [splitDomain] and the boundary factor at the cut becomes
+     *    its first point.
+     *
+     * Without this rebase the second half inherits the ORIGINAL full-domain
+     * list, whose points all fall outside its (shorter) domain and are
+     * silently dropped by [sanitizePoints] — the ramped behaviour quietly
+     * becomes constant-speed after every split.
+     *
+     * Returns (empty, empty) when the clip has no valid ramp (the halves then
+     * behave constant-speed — exactly the pre-v0.7.0 split). Pure — pinned by
+     * SplitSpeedRampTest.
+     */
+    fun splitRampPoints(
+        clip: Clip,
+        splitSourceMs: Long,
+    ): Pair<List<SpeedPoint>, List<SpeedPoint>> {
+        val domainEnd = clip.effectiveDurationMs
+        if (domainEnd <= 0L) return Pair(emptyList(), emptyList())
+        var pts = sanitizePoints(clip)
+            ?: return Pair(emptyList(), emptyList())
+        // Implicit boundary points so the domain is covered end-to-end (the
+        // same extension planSegments applies).
+        if (pts.first().localTimeMs > 0L) {
+            pts = listOf(SpeedPoint(0L, pts.first().factor)) + pts
+        }
+        if (pts.last().localTimeMs < domainEnd) {
+            pts = pts + SpeedPoint(domainEnd, pts.last().factor)
+        }
+        // The cut's position on the (original) constant-speed basis.
+        val splitDomain = ((splitSourceMs - clip.trimStartMs).toDouble() / clip.speed)
+            .roundToLong()
+            .coerceIn(0L, domainEnd)
+        val splitFactor = factorAtPoints(pts, splitDomain.toDouble())
+
+        val first = buildList {
+            for (p in pts) {
+                if (p.localTimeMs < splitDomain) add(p)
+            }
+            add(SpeedPoint(splitDomain, splitFactor))
+        }
+
+        val second = buildList {
+            add(SpeedPoint(0L, splitFactor))
+            for (p in pts) {
+                if (p.localTimeMs > splitDomain) {
+                    add(SpeedPoint(p.localTimeMs - splitDomain, p.factor))
+                }
+            }
+        }
+        return Pair(first, second)
+    }
+
     // --------------------------------------------------------- interpolation
 
     /** Linearly interpolated factor at ramp-domain time [localMs] (clamped ends). */

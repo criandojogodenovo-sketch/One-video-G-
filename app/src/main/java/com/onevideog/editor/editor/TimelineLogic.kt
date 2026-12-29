@@ -54,6 +54,17 @@ object TimelineLogic {
     /**
      * Splits the clip containing [positionMs] into two clips. Returns null
      * when the position does not leave both halves >= [MIN_CLIP_SOURCE_MS].
+     *
+     * v0.10.0 (AUDIT b): the playhead -> source cut position maps through the
+     * RAMP-AWARE [SpeedRampPlanner.projectToItemLocalMs] — the previous
+     * constant-speed formula (`localMs * clip.speed`) cut at the wrong
+     * source frame on speed-ramped clips (up to MAX_FACTOR x off at a ramp
+     * tail). Each half then carries its OWN ramp points, rebased into its own
+     * constant-speed basis by [SpeedRampPlanner.splitRampPoints] — the
+     * pre-v0.10.0 code kept the ORIGINAL full-domain list on both halves,
+     * whose points fall outside the halves' shorter domains and are silently
+     * dropped (the ramped behaviour became constant-speed after a split).
+     * Clips WITHOUT a valid ramp behave exactly as before.
      */
     fun split(clips: List<Clip>, positionMs: Long): List<Clip>? {
         val index = clipIndexAt(clips, positionMs)
@@ -61,14 +72,18 @@ object TimelineLogic {
         val clip = clips[index]
         val start = clipStartMs(clips, index)
         val localMs = (positionMs - start).coerceAtLeast(0)
-        val sourceSplitMs = clip.trimStartMs + Math.round(localMs * clip.speed)
+        val sourceSplitMs = clip.trimStartMs +
+            SpeedRampPlanner.projectToItemLocalMs(clip, localMs)
         if (sourceSplitMs - clip.trimStartMs < MIN_CLIP_SOURCE_MS ||
             clip.trimEndMs - sourceSplitMs < MIN_CLIP_SOURCE_MS
         ) {
             return null
         }
+        val (firstRamps, secondRamps) = SpeedRampPlanner.splitRampPoints(clip, sourceSplitMs)
         val first = clip.withTrim(clip.trimStartMs, sourceSplitMs)
+            .copy(speedRamps = firstRamps)
         val second = clip.copy(id = newId()).withTrim(sourceSplitMs, clip.trimEndMs)
+            .copy(speedRamps = secondRamps)
         return clips.toMutableList().apply {
             removeAt(index)
             add(index, second)

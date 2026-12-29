@@ -80,6 +80,19 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> get() = _ui
 
+    /**
+     * v0.10.0 (AUDIT d): serializes the read-transform-commit-publish path.
+     * The v0.9.4 path was invoked from BOTH the Main thread (UI edits) and
+     * Dispatchers.IO (importVideo/relinkClip call commitProject inside
+     * `launch(Dispatchers.IO)`), so two overlapping commits interleaved
+     * read-read/write-write — the slower writer silently discarded the
+     * faster writer's edit and the undo stack received commits out of
+     * order. Every commit, undo, redo and history reset now runs inside the
+     * gate (see ProjectStateGateTest for the deterministic lost-update
+     * proof).
+     */
+    private val stateGate = ProjectStateGate()
+
     private var history = UndoRedoManager<OvgProject?>(null)
     private var autosaveJob: Job? = null
     private val thumbnailCache = ThumbnailCache()
@@ -105,7 +118,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             // open so the preview and the export can never disagree.
             val sanitized = TransitionPlanner.sanitize(project)
             logDroppedTransitions(project, sanitized)
-            history.reset(sanitized)
+            stateGate.withLock { history.reset(sanitized) }
             val missing = project.clips
                 .filter { !importer.isReadable(Uri.parse(it.uri)) }
                 .map { it.id }
@@ -135,7 +148,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     fun newProject(name: String, onCreated: (String) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             val project = repository.create(name)
-            history.reset(project)
+            stateGate.withLock { history.reset(project) }
             DiagnosticsLogger.i(
                 "project", "CREATE", null,
                 "new project created",
@@ -207,8 +220,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 withContext(Dispatchers.Main) {
                     // Drop the in-memory state and history so the deleted
                     // snapshot can never be reused after its file is gone.
-                    history = UndoRedoManager(null)
-                    _ui.value = UiState()
+                    stateGate.withLock {
+                        history = UndoRedoManager(null)
+                        _ui.value = UiState()
+                    }
                     onExit()
                 }
             } else {
@@ -360,6 +375,26 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             meta = listOf("playheadMs" to state.playheadMs.toString()),
         )
         commitProject { it.copy(clips = result) }
+        // v0.10.0 (AUDIT a): regenerate thumbnails for BOTH halves — the
+        // second half has a NEW id (no thumbnail files can exist for it
+        // yet, so the timeline block fell back to the label-only box), and
+        // the first half's old files were sampled over the pre-split
+        // window (stale tail). The sweep inside generateThumbnails removes
+        // the stale files first; this is the same IO path relinkClip uses.
+        val pid = currentProjectId()
+        if (pid != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val thumbsDir = repository.timelineThumbsDir(pid)
+                for (half in result) {
+                    runCatching { importer.generateThumbnails(half, thumbsDir) }
+                }
+                DiagnosticsLogger.i(
+                    "timeline", "SPLIT_THUMBS", null,
+                    "thumbnails regenerated after split",
+                    meta = listOf("halves" to result.size.toString()),
+                )
+            }
+        }
     }
 
     /** Actionable, localized feedback for rejected edit operations. */
@@ -1854,23 +1889,33 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     // region undo / redo / persistence ----------------------------------------
 
     fun undo() {
-        val restored = history.undo() ?: return
-        _ui.value = _ui.value.copy(
-            project = restored,
-            canUndo = history.canUndo,
-            canRedo = history.canRedo,
-        )
-        scheduleAutosave()
+        val restored: OvgProject? = stateGate.withLock {
+            val previous = history.undo()
+            if (previous != null) {
+                _ui.value = _ui.value.copy(
+                    project = previous,
+                    canUndo = history.canUndo,
+                    canRedo = history.canRedo,
+                )
+            }
+            previous
+        }
+        if (restored != null) scheduleAutosave()
     }
 
     fun redo() {
-        val restored = history.redo() ?: return
-        _ui.value = _ui.value.copy(
-            project = restored,
-            canUndo = history.canUndo,
-            canRedo = history.canRedo,
-        )
-        scheduleAutosave()
+        val restored: OvgProject? = stateGate.withLock {
+            val next = history.redo()
+            if (next != null) {
+                _ui.value = _ui.value.copy(
+                    project = next,
+                    canUndo = history.canUndo,
+                    canRedo = history.canRedo,
+                )
+            }
+            next
+        }
+        if (restored != null) scheduleAutosave()
     }
 
     /**
@@ -1930,26 +1975,29 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun commitProjectOrNull(transform: (OvgProject) -> OvgProject?) {
-        val current = _ui.value.project ?: return
-        val transformed = transform(current) ?: return
-        // v0.6.0 (H6): EVERY commit passes through the transition sanitizer —
-        // a clip removal/move/split that breaks adjacency drops the orphaned
-        // transition in the same snapshot (automatic cleanup, documented in
-        // TransitionPlannerTest). Dropped transitions are logged.
-        val next = TransitionPlanner.sanitize(transformed)
-        logDroppedTransitions(transformed, next)
-        // v0.2.5 no-op guard: a transform that produces an identical snapshot
-        // (e.g. a tap-gesture "commit" with unchanged transform) must not
-        // create an undo step, an autosave, or a new project reference — the
-        // same reference keeps downstream recomposition/effects keys stable.
-        if (next == current) return
-        history.commit(next)
-        _ui.value = _ui.value.copy(
-            project = next,
-            canUndo = history.canUndo,
-            canRedo = history.canRedo,
-        )
-        scheduleAutosave()
+        val committed: Boolean = stateGate.withLock {
+            val current = _ui.value.project ?: return@withLock false
+            val transformed = transform(current) ?: return@withLock false
+            // v0.6.0 (H6): EVERY commit passes through the transition sanitizer —
+            // a clip removal/move/split that breaks adjacency drops the orphaned
+            // transition in the same snapshot (automatic cleanup, documented in
+            // TransitionPlannerTest). Dropped transitions are logged.
+            val next = TransitionPlanner.sanitize(transformed)
+            logDroppedTransitions(transformed, next)
+            // v0.2.5 no-op guard: a transform that produces an identical snapshot
+            // (e.g. a tap-gesture "commit" with unchanged transform) must not
+            // create an undo step, an autosave, or a new project reference — the
+            // same reference keeps downstream recomposition/effects keys stable.
+            if (next == current) return@withLock false
+            history.commit(next)
+            _ui.value = _ui.value.copy(
+                project = next,
+                canUndo = history.canUndo,
+                canRedo = history.canRedo,
+            )
+            true
+        }
+        if (committed) scheduleAutosave()
     }
 
     private fun scheduleAutosave() {
@@ -2005,10 +2053,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun thumbFilesForClip(clip: Clip, projectId: String): List<File> {
-        val dir = repository.timelineThumbsDir(projectId)
-        return (0 until MediaImporter.MAX_THUMBS_PER_CLIP)
-            .map { File(dir, "${clip.id}_$it.jpg") }
-            .filter { it.isFile }
+        // v0.10.0 (AUDIT a): the file contract (which ${id}_N.jpg files are
+        // current) lives in ONE pure place — ThumbFiles — shared with the
+        // sweep generateThumbnails runs before writing.
+        return ThumbFiles.filesFor(clip.id, repository.timelineThumbsDir(projectId))
     }
 
     fun homeThumb(projectId: String): File? = repository.homeThumbnailFile(projectId)
