@@ -32,7 +32,7 @@ object DiagReportBuilder {
         maxLines: Int = MAX_LOG_LINES,
     ): String {
         val sb = StringBuilder(2048)
-        sb.appendLine("=== One Video G — Diagnostic Report ===")
+        sb.appendLine("=== Flame Editor — Diagnostic Report ===")
         sb.appendLine("app_version=$appVersion")
         sb.appendLine("device=$device")
         sb.appendLine("android=$androidVersion (SDK $sdkInt)")

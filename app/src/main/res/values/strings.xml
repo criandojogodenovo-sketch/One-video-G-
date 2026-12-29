@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- App identity. Do not translate the product name. -->
-    <string name="app_name" translatable="false">One Video G</string>
+    <string name="app_name" translatable="false">Flame Editor</string>
 
     <!-- Home -->
-    <string name="home_title">One Video G</string>
+    <string name="home_title">Flame Editor</string>
     <string name="projects_empty_title">No projects yet</string>
     <string name="projects_empty_subtitle">Create a project and import your first video to start editing.</string>
     <string name="new_project">New project</string>
@@ -37,7 +37,7 @@
     <string name="see_all_projects">See all</string>
     <string name="in_development">In development</string>
     <string name="in_development_body">This section is being prepared and will arrive in a future update.</string>
-    <string name="profile_greeting">One Video G</string>
+    <string name="profile_greeting">Flame Editor</string>
 
     <!-- Common actions -->
     <string name="cancel">Cancel</string>
@@ -62,7 +62,7 @@
     <string name="theme_system">System default</string>
     <string name="about">About</string>
     <string name="version_label">Version %1$s</string>
-    <string name="app_description">One Video G is an offline-first video editor. Your projects and videos stay on this device.</string>
+    <string name="app_description">Flame Editor is an offline-first video editor. Your projects and videos stay on this device.</string>
     <string name="export_default_resolution">Default export resolution</string>
     <string name="export_default_resolution_hint">Pre-selected on the export screen. You can still change it per export.</string>
 

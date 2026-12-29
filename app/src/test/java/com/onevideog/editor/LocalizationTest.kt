@@ -56,12 +56,12 @@ class LocalizationTest {
     }
 
     @Test
-    fun `product name is One Video G in both languages`() {
+    fun `product name is Flame Editor in both languages`() {
         val res = findResDir()
         val en = parseKeys(File(res, "values/strings.xml"))
         val pt = parseKeys(File(res, "values-pt/strings.xml"))
-        assertEquals("One Video G", en["app_name"])
-        assertEquals("One Video G", pt["app_name"])
+        assertEquals("Flame Editor", en["app_name"])
+        assertEquals("Flame Editor", pt["app_name"])
     }
 
     @Test

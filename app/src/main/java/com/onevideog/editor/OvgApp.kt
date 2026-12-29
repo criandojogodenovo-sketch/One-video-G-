@@ -5,7 +5,7 @@ import com.onevideog.editor.diag.DiagnosticsInstaller
 import com.onevideog.editor.diag.DiagnosticsLogger
 
 /**
- * One Video G application class.
+ * Flame Editor application class.
  *
  * The app is offline-first: no account, no network calls, no telemetry.
  *

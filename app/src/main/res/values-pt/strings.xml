@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Identidade da aplicação. O nome do produto não se traduz. -->
-    <string name="app_name" translatable="false">One Video G</string>
+    <string name="app_name" translatable="false">Flame Editor</string>
 
     <!-- Início -->
-    <string name="home_title">One Video G</string>
+    <string name="home_title">Flame Editor</string>
     <string name="projects_empty_title">Ainda não há projetos</string>
     <string name="projects_empty_subtitle">Crie um projeto e importe o seu primeiro vídeo para começar a editar.</string>
     <string name="new_project">Novo projeto</string>
@@ -37,7 +37,7 @@
     <string name="see_all_projects">Ver todos</string>
     <string name="in_development">Em desenvolvimento</string>
     <string name="in_development_body">Esta secção está a ser preparada e chegará numa atualização futura.</string>
-    <string name="profile_greeting">One Video G</string>
+    <string name="profile_greeting">Flame Editor</string>
 
     <!-- Ações comuns -->
     <string name="cancel">Cancelar</string>
@@ -62,7 +62,7 @@
     <string name="theme_system">Predefinição do sistema</string>
     <string name="about">Acerca de</string>
     <string name="version_label">Versão %1$s</string>
-    <string name="app_description">O One Video G é um editor de vídeo que funciona offline. Os seus projetos e vídeos ficam neste dispositivo.</string>
+    <string name="app_description">O Flame Editor é um editor de vídeo que funciona offline. Os seus projetos e vídeos ficam neste dispositivo.</string>
     <string name="export_default_resolution">Resolução de exportação predefinida</string>
     <string name="export_default_resolution_hint">Pré-selecionada no ecrã de exportação. Pode mudá-la em cada exportação.</string>
 
