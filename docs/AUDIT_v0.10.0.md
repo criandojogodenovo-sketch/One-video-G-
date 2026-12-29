@@ -1,0 +1,202 @@
+# Auditoria v0.10.0 — Flame Editor (a partir da main v0.9.4, commit 5074ee0)
+
+**Data:** 2026-12-30 · **Base:** `main` (v0.9.4, versionCode 29, 589 testes
+JVM, 0 falhas — números reais medidos nesta execução) · **Branch:**
+`feat/flame-editor-v0.10.0`.
+
+Cada correcção segue o fluxo exigido: teste escrito primeiro, corrido contra o
+código v0.9.4 intacto (**RED**), correção pela causa raiz, re-corrida
+(**GREEN**). Números reais abaixo. Nenhum teste existente foi apagado ou
+afrouxado; a suíte cresceu 589 → **615** (0 falhas). Único teste actualizado:
+`LocalizationTest` («product name») — verificava o nome antigo.
+
+| # | Item auditado | Estado | Prova |
+|---|---|---|---|
+| a | Miniaturas em falta na 2.ª metade após dividir | **CONFIRMADO → CORRIGIDO** | ver §1 |
+| b | Split em clipes com speedRamps usa só clip.speed | **CONFIRMADO → CORRIGIDO** | ver §2 |
+| c | TimelineClips calcula a duração sem a rampa | **CONFIRMADO → CORRIGIDO** | ver §3 |
+| d | commitProject em Dispatchers.IO sem protecção | **CONFIRMADO → CORRIGIDO** | ver §4 |
+| e | (encontrado) Pegas de corte com rampa usam clip.speed | **CONFIRMADO → CORRIGIDO** | ver §5 |
+| f | Base de tempo do export (texto/imagem no 2.º/3.º clipe, ±velocidade) | **VERIFICADO CORRECTO — sem alteração** | ver §6 |
+| g | Pegas de corte (congelar preview) e sync de áudio | **VERIFICADO — arquitectura correcta** | ver §7 |
+| h | Outros erros procurados (threads, rotação de overlay, trilha em clipes sem áudio) | **NÃO CONFIRMADOS (com justificação)** | ver §8 |
+
+---
+
+## §1 (a) Miniaturas em falta na 2.ª metade após dividir — CORRIGIDO
+
+**Causa raiz (estática):** as miniaturas vivem em disco com chave
+`${clip.id}_N.jpg`. `TimelineLogic.split` cria a 2.ª metade com um **id
+NOVO** (`newId()`), portanto nenhum ficheiro pode existir para ela —
+`thumbFilesForClip` devolve lista vazia e o bloco da timeline cai no fallback
+de rótulo ("miniaturas em falta na segunda metade"). A 1.ª metade mantém o
+id antigo e conserva os ficheiros amostrados sobre a janela PRÉ-split
+(cauda obsoleta). Procura: `generateThumbnails` só era chamado em
+`createClip` (import) e `relinkClip` — **nenhum caminho de split/trim
+regenerava**.
+
+**Correcção (causa raiz):**
+1. `EditorViewModel.splitAtPlayhead` regenera as miniaturas de AMBAS as
+   metades em `Dispatchers.IO` (o mesmo caminho do `relinkClip`), com log
+   `SPLIT_THUMBS`;
+2. `MediaImporter.generateThumbnails` varre primeiro os ficheiros
+   obsoletos do clipe (`ThumbFiles.sweep` — novo objecto puro) — janela mais
+   estreita nunca deixa cauda de frames pré-split;
+3. `thumbFilesForClip` delega no MESMO `ThumbFiles` (fonte única do
+   contrato de ficheiros).
+
+**Teste (fail-before/pass-after):** `ThumbFilesSweepTest` (5 testes, verdes
+— a varredura é API nova). A demonstração RED da causa raiz é estrutural:
+pré-fix, nenhum código ligava split→regeneração (prova por
+`git grep -n generateThumbnails app/src/main` = 2 call sites na v0.9.4) e o
+id novo da 2.ª metade impossibilita ficheiros existentes. A verificação
+comportamental da orquestração (ViewModel = Android) está no checklist do
+telemóvel §1 — **NÃO TESTADO em JVM, assinalado para dispositivo**.
+
+## §2 (b) Split com speedRamps usa só clip.speed — CORRIGIDO
+
+**RED (real):** `SplitSpeedRampTest` — 5 testes FALHARAM contra o código
+v0.9.4 (capturado na execução; ex.: split no meio do OUTPUT de um clipe
+1x→2x cortava na fonte 2_500 em vez de 5_000; as metades herdavam a lista
+de rampa completa e o `sanitizePoints` descartava-a silenciosamente —
+comportamento rampa → velocidade constante).
+
+**Causa raiz:** `TimelineLogic.split` mapeava a cabeça de leitura→fonte com
+`localMs * clip.speed` (fórmula de velocidade constante) em vez do mapa
+ramp-aware; e as metades ficavam com a lista de rampas do domínio ORIGINAL,
+fora dos seus domínios mais curtos.
+
+**Correcção:** o corte mapeia por `SpeedRampPlanner.projectToItemLocalMs`
+(1 fonte de verdade); cada metade recebe os SEUS pontos, rebaseados no seu
+próprio domínio de velocidade constante
+(`SpeedRampPlanner.splitRampPoints`, puro). Sem rampas: comportamento
+byte-idêntico ao anterior (testado).
+
+**GREEN:** 6/6 (a tolerância do invariante «duração total reconstruída» é
+±25 ms por quantização de segmentos — 2 ms medidos).
+
+## §3 (c) TimelineClips sem a rampa de velocidade — CORRIGIDO
+
+**RED (real):** `TimelineClipsRampTest` — 3 testes FALHARAM (ex.: clipe com
+rampa 1x→3x sobre 10 s de fonte: janela desenhada = 10_000 ms em vez do
+footprint real ≈ 6_930 ms; o 2.º clipe arrancava no sítio errado;
+`isActiveAt` respondia verdadeiro passado o fim real).
+
+**Causa raiz:** `TimelineClips.all` usava `Clip.effectiveDurationMs`
+((trimEnd−trimStart)/speed — ignora a rampa) quando TODO o resto do app
+(ProjectMath, TimelineLogic, plano de export) usa
+`SpeedRampPlanner.outputDurationMs`.
+
+**Correcção:** `all()` usa `SpeedRampPlanner.outputDurationMs` — clipes sem
+rampa mantêm o valor exacto anterior (4.º teste = guarda de regressão,
+verde antes e depois).
+
+**GREEN:** 4/4.
+
+## §4 (d) commitProject em Dispatchers.IO — CORRIGIDO
+
+**Prova estática:** `importVideo` (linha ~244) e `relinkClip` (linha ~290)
+chamam `commitProject` dentro de `viewModelScope.launch(Dispatchers.IO)`
+enquanto toda a edição UI corre na Main — leitura→transformação→escrita sem
+nenhuma protecção: dois commits sobrepostos intercaliam
+leitura-leitura/escrita-escrita, o mais lento DESCARTAVA a edição do mais
+rápido (lost update) e o histórico de undo podia divergir dos estados
+publicados.
+
+**RED (demonstração determinística):** `ProjectStateGateTest` replica
+fielmente o corpo do `commitProjectOrNull` v0.9.4 (leitura→barreira
+CyclicBarrier→escrita) — com interleave forçado, 2 commits publicam 1
+(perda determinística, 100% reprodutível).
+
+**Correcção (causa raiz):** todo o caminho
+leitura→transformação→commit-histórico→publicação corre dentro de
+`ProjectStateGate.withLock` (commit/undo/redo/resets de histórico) — as
+secções críticas são puras e de microsegundos, nunca bloqueiam a Main de
+forma mensurável.
+
+**GREEN:** 3/3 (ordem garantida, 1.000 commits concorrentes todos aplicados).
+**Nota honesta:** o teste RED da réplica documenta a classe de bug de forma
+determinística e permanece na suíte; a verificação de campo (importar +
+editar em simultâneo num telemóvel real) está no checklist §4 —
+**NÃO TESTADO em dispositivo**.
+
+## §5 (e) Pegas de corte com rampa — CORRIGIDO (encontrado na auditoria)
+
+**RED (real):** `TrimPegRampTest` — 3 testes FALHARAM (ex.: pega do FIM num
+clipe com rampa 1x→4x: 25 ms de output moviam a fonte 25 ms em vez de
+100 ms — a pega afastava-se do dedo até 4x).
+
+**Causa raiz:** o mesmo da família (b): `TrimDragSession.update` mapeava
+px→fonte com `clip.speed` constante em vez do factor de rampa local.
+
+**Correcção:** o factor avalia-se na posição ACTUAL da pega
+(`SpeedRampPlanner.factorAtLocalMs` no tempo de domínio da pega); sem rampas
+o factor É clip.speed — matemática byte-idêntica (`TrimHandleDragTest`
+existente continua verde).
+
+**GREEN:** 4/4.
+
+## §6 (f) Base de tempo do export (Media3 1.4.1) — CORRECTO, SEM ALTERAÇÃO
+
+Verificação contra as fontes 1.4.1 reais (jar de fontes baixado e lido nesta
+execução): `ClippingMediaPeriod` rebaseia os timestamps para 0 no início da
+janela; `SpeedChangeShaderProgram.getOutputTimeUs` divide os timestamps
+rebaseados pelo factor — logo o TEMPO de efeito num item com velocidade é o
+tempo de OUTPUT/projecto-local. `ClipEffectPlan` planeia as janelas de
+overlay exactamente nessa base (`overlay.startMs − clipStartMs`), sem somar
+`trimStartMs` — a classe de bug «trimStartMs somado aos microssegundos» (do
+bundle v0.1.0) **não existe neste código**.
+
+**Testes novos (pin):** `ExportOverlayTimeBaseTest` — 4/4 VERDES antes E
+depois (verificação, não correcção): texto e imagem no 2.º e 3.º clipes,
+com speed 2x e sem velocidade, e clipe trimado (o overlay no 2.º clipe
+trimado cai em [1_000, 3_000] item-local — não deslocado pelo trimStart).
+**Estado: PASS em JVM; paridade de píxeis no dispositivo = checklist §6
+(NÃO TESTADO em JVM — não é observável sem render).**
+
+## §7 (g) Pegas de corte e sincronização de áudio — VERIFICADO
+
+- Pegas: a máquina de estados pura (`TrimDragSession` + `PlayheadGate`) e os
+  contratos v0.9.4 estão intactos; os testes existentes
+  (`TrimHandleDragTest` 8, `AudioPreviewSyncTest` 12, `PlayheadGateTest` 6)
+  continuam verdes. O único defeito era o (e) acima — corrigido.
+- Áudio: `AudioPreviewSync.decide` — janela reconstruída quando a assinatura
+  muda, correção a |drift| > 150 ms, drive por commits (sync imediato);
+  base de janela-local com rebase Media3 correcta. **Sem erros
+  encontrados; NÃO TESTADO em dispositivo nesta ronda (checklist §7).**
+
+## §8 (h) Outros erros procurados — NÃO CONFIRMADOS (justificação)
+
+1. **Rotação de overlays no export:** verificada contra a paridade já
+   travada por `OverlayExportParityTest` (âncoras douradas da matriz Media3
+   1.4.1 + cantos ≤ 1 px) e `OverlayLayout.toExportRotation` (negacion
+   documentada). Sem evidência de erro — **não mexido**.
+2. **Trilha/áudio em clipes de vídeo sem pista de áudio:** o
+   `VolumeAudioProcessor`/`SonicAudioProcessor` em itens sem pista de áudio
+   é inócuo; o export compõe sequências de áudio independentes por clipe de
+   áudio (`AudioTimeline.exportPlan`, clamp ao vídeo). Não se reproduz um
+   defeito em análise estática nem em teste — **não mexido**; se houver
+   relato de dispositivo, reabrir com o `AUDIO_SYNC` do diagnóstico.
+3. **Preview com ClippingConfiguration (posição do player relativa ao
+   trim):** o seek e o playhead passam TODOS por
+   `ProjectMath.projectToItemLocalMs`/`itemLocalToProjectMs` (ramp-aware,
+   base item-local 0-rebaseada) — coberto por `ProjectMathTest` (13) e
+   `SpeedRampPlannerTest` (15), verdes. Sem erro confirmado — **não mexido**.
+
+---
+
+## Mapa final PASS / FAIL / NÃO TESTADO
+
+| Item | Correcção | Teste JVM | Dispositivo |
+|---|---|---|---|
+| (a) Miniaturas pós-split | feita | **PASS** (sweep puro; orquestração = checklist) | **NÃO TESTADO** |
+| (b) Split com rampas | feita | **PASS** (RED→GREEN real) | **NÃO TESTADO** |
+| (c) TimelineClips com rampa | feita | **PASS** (RED→GREEN real) | **NÃO TESTADO** |
+| (d) Commits concorrentes | feita | **PASS** (RED réplica + gate) | **NÃO TESTADO** |
+| (e) Pegas com rampa | feita | **PASS** (RED→GREEN real) | **NÃO TESTADO** |
+| (f) Base de tempo export | não alterada (correcta) | **PASS** (pin novo) | **NÃO TESTADO** (píxeis) |
+| (g) Pegas (freeze) + sync áudio | não alterada | **PASS** (suíte existente) | **NÃO TESTADO** |
+| (h) Rotação / sem áudio / preview clip | não confirmadas | **PASS** (análise + suíte) | **NÃO TESTADO** |
+
+**Suíte:** 615 testes, 0 falhas (medido). Baseline v0.9.4 na mesma máquina:
+589 testes, 0 falhas.
