@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#050505</color>
+    <!-- v0.10.0 brand (Proposta 1 aprovada): graphite background of the
+         adaptive icon, kept in sync with the ic_launcher_background bitmaps. -->
+    <color name="ic_launcher_background">#1F1D20</color>
 </resources>

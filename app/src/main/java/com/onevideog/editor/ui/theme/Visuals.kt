@@ -225,53 +225,48 @@ fun GraphiteCard(
 }
 
 /**
- * Brand wordmark animation — the letters "O" and "G" enter low and launch up
- * with a soft spring, one after the other, glazed-orange gradient on the
- * glyphs themselves. v0.9.3: the background is TRANSPARENT — the old radial
- * halo behind the row was clipped by the row bounds and read as a brown
- * rectangle behind the letters (device report). All motion lives in
- * graphicsLayer blocks; after the entrance the letters never recompose.
+ * v0.10.0 brand — Flame wordmark animation. The letters of "Flame" enter
+ * low and launch up with a soft spring, one after the other, glazed-orange
+ * gradient on the glyphs themselves (Proposta 1 identity). Same discipline
+ * as the v0.9.2 "OG" wordmark it replaces: the background is TRANSPARENT,
+ * all motion lives in graphicsLayer blocks, and after the entrance the
+ * letters never recompose.
  */
 @Composable
-fun OgWordmarkAnimation(
+fun FlameWordmarkAnimation(
     fontSize: TextUnit = 64.sp,
     modifier: Modifier = Modifier,
     entranceDelayMs: Long = 60,
+    letterStaggerMs: Long = 130,
 ) {
     val density = LocalDensity.current
     val fontSizePx = with(density) { fontSize.toPx() }
+    val letters = remember { "Flame".toList() }
 
-    var oStarted by remember { mutableStateOf(false) }
-    var gStarted by remember { mutableStateOf(false) }
+    var startedCount by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         delay(entranceDelayMs)
-        oStarted = true
-        delay(130)
-        gStarted = true
+        repeat(letters.size) {
+            startedCount = it + 1
+            delay(letterStaggerMs)
+        }
     }
-    val oProgress by animateFloatAsState(
-        targetValue = if (oStarted) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow,
-        ),
-        label = "ogO",
-    )
-    val gProgress by animateFloatAsState(
-        targetValue = if (gStarted) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow,
-        ),
-        label = "ogG",
-    )
 
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WordmarkLetter("O", oProgress, fontSize, fontSizePx)
-        WordmarkLetter("G", gProgress, fontSize, fontSizePx)
+        letters.forEachIndexed { index, letter ->
+            val progress by animateFloatAsState(
+                targetValue = if (index < startedCount) 1f else 0f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessLow,
+                ),
+                label = "flameLetter$index",
+            )
+            WordmarkLetter(letter.toString(), progress, fontSize, fontSizePx)
+        }
     }
 }
 

@@ -80,7 +80,7 @@ import com.onevideog.editor.ui.theme.BgElevated
 import com.onevideog.editor.ui.theme.EdgeLight
 import com.onevideog.editor.ui.theme.GlazedOrangeButton
 import com.onevideog.editor.ui.theme.GraphiteButton
-import com.onevideog.editor.ui.theme.OgWordmarkAnimation
+import com.onevideog.editor.ui.theme.FlameWordmarkAnimation
 import com.onevideog.editor.ui.theme.OnOrange
 import com.onevideog.editor.ui.theme.OrangeMid
 import com.onevideog.editor.ui.theme.TextFaint
@@ -284,7 +284,7 @@ private fun HomeTabContent(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                OgWordmarkAnimation(fontSize = 64.sp)
+                FlameWordmarkAnimation(fontSize = 64.sp)
             }
         }
         item(key = "newComposition") {
