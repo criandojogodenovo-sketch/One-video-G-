@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -37,6 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,11 +59,13 @@ import com.onevideog.editor.data.Clip
 import com.onevideog.editor.editor.EditorViewModel
 import com.onevideog.editor.editor.SpeedRampPlanner
 import com.onevideog.editor.editor.ThumbFiles
+import com.onevideog.editor.editor.ThumbStripMath
 import com.onevideog.editor.editor.TimelineLogic
 import com.onevideog.editor.editor.TimelineScale
 import com.onevideog.editor.ui.home.formatDuration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.roundToInt
 
 /**
@@ -187,7 +189,58 @@ fun TimelineStrip(
                 // Video track — v0.6.0 (H4): between every adjacent pair a
                 // TransitionBadge (⚡ when a transition exists, a dim + when
                 // the pair has none) opens the TransitionSheet.
-                Row {
+                // v0.10.1 (PARTE 3): blocks are POSITIONED ABSOLUTELY at
+                // their ruler x (clipStartMs) — padding, transition badges
+                // and the minimum width can no longer shift any clip's time
+                // (the old Row flow accumulated their widths into the clip
+                // offsets, so later blocks sat later than the ruler marked).
+                // The track box spans the same width the ruler spans, so the
+                // far end keeps the trailing drag space the old 240.dp spacer
+                // provided.
+                Box(
+                    modifier = Modifier
+                        .width(
+                            with(density) {
+                                scale.timeToPx(spanMs + 4_000L).toDp()
+                            },
+                        ),
+                ) {
+                    project.clips.forEachIndexed { index, clip ->
+                        // The block's absolute timeline x — exactly where the
+                        // ruler places this clip's t=0 (output durations).
+                        val clipStartPx =
+                            scale.timeToPx(TimelineLogic.clipStartMs(project.clips, index))
+                        key(clip.id) {
+                            Box(
+                                modifier = Modifier
+                                    .offset { IntOffset(clipStartPx.roundToInt(), 0) },
+                            ) {
+                                ClipBlock(
+                                    clip = clip,
+                                    index = index,
+                                    clipStartPx = clipStartPx,
+                                    scrollState = scroll,
+                                    viewportPx = { viewportPx },
+                                    selected = clip.id == state.selectedClipId,
+                                    missing = clip.id in state.missingClipIds,
+                                    scale = scale,
+                                    projectId = project.id,
+                                    thumbRevision = state.thumbRevision,
+                                    viewModel = viewModel,
+                                    onClick = {
+                                        // v0.5.1: unified exclusive selection.
+                                        viewModel.selectTimelineClip(
+                                            com.onevideog.editor.editor.ClipKind.VIDEO,
+                                            clip.id,
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    // Transition badges are VIEW markers centered ON the seam
+                    // between two clips (half their width each side) — they
+                    // never displace the blocks' time positions.
                     project.clips.forEachIndexed { index, clip ->
                         if (index > 0) {
                             val previous = project.clips[index - 1]
@@ -195,27 +248,23 @@ fun TimelineStrip(
                                 it.betweenClipIds.first == previous.id &&
                                     it.betweenClipIds.second == clip.id
                             }
-                            TransitionBadge(
-                                hasTransition = transition != null,
-                                onClick = { onOpenTransition(previous.id to clip.id) },
-                            )
-                        }
-                        ClipBlock(
-                            clip = clip,
-                            index = index,
-                            selected = clip.id == state.selectedClipId,
-                            missing = clip.id in state.missingClipIds,
-                            scale = scale,
-                            projectId = project.id,
-                            thumbRevision = state.thumbRevision,
-                            viewModel = viewModel,
-                            onClick = {
-                                // v0.5.1: unified exclusive selection.
-                                viewModel.selectTimelineClip(
-                                    com.onevideog.editor.editor.ClipKind.VIDEO, clip.id,
+                            val seamPx =
+                                scale.timeToPx(TimelineLogic.clipStartMs(project.clips, index))
+                            Box(
+                                modifier = Modifier
+                                    .offset {
+                                        IntOffset(
+                                            (seamPx - 11.dp.toPx()).roundToInt(),
+                                            0,
+                                        )
+                                    },
+                            ) {
+                                TransitionBadge(
+                                    hasTransition = transition != null,
+                                    onClick = { onOpenTransition(previous.id to clip.id) },
                                 )
-                            },
-                        )
+                            }
+                        }
                     }
                     if (project.clips.isEmpty()) {
                         Text(
@@ -225,7 +274,6 @@ fun TimelineStrip(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
                         )
                     }
-                    Spacer(Modifier.width(240.dp))
                 }
                 // Audio tracks — v0.8.0 (P2): clips are packed into lanes
                 // by AudioLanePacker (deterministic; overlapping clips get
@@ -492,11 +540,28 @@ private fun TransitionBadge(hasTransition: Boolean, onClick: () -> Unit) {
  * source ms via the clip speed (exact for constant-speed clips; ramped
  * clips get a close approximation during the drag and the EXACT plan at
  * commit) — unchanged from v0.9.3, now inside the tested session.
+ *
+ * v0.10.1 (PARTE 3): the thumbnail strip is a row of FIXED-WIDTH CELLS —
+ * one per 2 s of the clip's OUTPUT timeline (the ruler's time), tiled from
+ * the block's left edge, each showing the frame of the instant the ruler
+ * marks at its left edge (trim/speed/ramp aware — [ThumbStripMath]). The
+ * LAST cell is cropped by the block edge, never stretched; the block has
+ * NO horizontal padding on the strip, so cells land exactly on ruler x's.
+ * No LazyRow, no strip-scroll of its own — a drag on the block body scrolls
+ * the TIMELINE (the parent horizontal scroll owns the gesture once nothing
+ * below consumes it). Only the cells intersecting the viewport are
+ * composed ([ThumbStripMath.visibleCellRange] via derivedStateOf — the
+ * recomposition granularity is one cell, not one scroll pixel), and the
+ * decoded-bitmap cache is the bounded ViewModel LRU.
  */
 @Composable
 private fun ClipBlock(
     clip: Clip,
     index: Int,
+    /** The block's absolute timeline x (px) — ruler position of the clip t=0. */
+    clipStartPx: Float,
+    scrollState: androidx.compose.foundation.ScrollState,
+    viewportPx: () -> Float,
     selected: Boolean,
     missing: Boolean,
     scale: TimelineScale,
@@ -562,7 +627,7 @@ private fun ClipBlock(
         viewModel.endTrimDrag()
     }
 
-    Box(modifier = Modifier.padding(horizontal = 3.dp).width(widthDp)) {
+    Box(modifier = Modifier.width(widthDp)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -582,43 +647,24 @@ private fun ClipBlock(
                     if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
                     else MaterialTheme.colorScheme.surfaceVariant,
                 )
-                .clickable(onClick = onClick)
-                .padding(3.dp),
+                .clickable(onClick = onClick),
         ) {
-            // v0.10.0 (BUG A): the key is id + window + the thumbnail
-            // GENERATION revision ([ThumbFiles.rememberKey], pinned by
-            // ThumbInvalidationTest). Split halves get their files written
-            // asynchronously AFTER this composition cached an empty/stale
-            // list — the revision bump when generation lands is what makes
-            // this remember recompute and re-read the directory.
-            val thumbFiles = remember(*ThumbFiles.rememberKey(clip, thumbRevision)) {
-                viewModel.thumbFilesForClip(clip, projectId)
-            }
-            if (thumbFiles.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        stringResource(R.string.clip_label, index + 1),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else {
-                LazyRow(modifier = Modifier.height(48.dp)) {
-                    itemsIndexed(thumbFiles) { _, file ->
-                        ThumbImage(
-                            path = file.absolutePath,
-                            thumbRevision = thumbRevision,
-                            viewModel = viewModel,
-                        )
-                    }
-                }
-            }
+            // v0.10.1 (PARTE 3): NO horizontal padding above — the strip
+            // below must sit flush with the block's left edge so its cells
+            // land exactly on the ruler's x's (the label carries its own).
+            ThumbStrip(
+                clip = clip,
+                trimStartMs = trimStartMs,
+                trimEndMs = trimEndMs,
+                clipStartPx = clipStartPx,
+                scrollState = scrollState,
+                viewportPx = viewportPx,
+                scale = scale,
+                projectId = projectId,
+                thumbRevision = thumbRevision,
+                index = index,
+                viewModel = viewModel,
+            )
             Text(
                 (if (missing) stringResource(R.string.editor_clip_missing) + " · " else "") +
                     formatDuration(trimStartMs) + "–" + formatDuration(trimEndMs) +
@@ -628,6 +674,7 @@ private fun ClipBlock(
                 color = if (missing) MaterialTheme.colorScheme.error
                 else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
+                modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
 
@@ -745,32 +792,154 @@ private fun ClipBlock(
     }
 }
 
+/**
+ * v0.10.1 (PARTE 3) — the clip's thumbnail strip: fixed-width cells, one per
+ * 2 s of OUTPUT timeline, tiled from the block's left edge (which sits at
+ * [clipStartPx] of the timeline). Every property of the prescription lives
+ * here or in the pure [ThumbStripMath]:
+ *  - the strip has NO scroll of its own (the timeline's horizontal scroll
+ *    owns gestures — a drag on the clip body scrolls the timeline);
+ *  - each cell shows the frame of the instant the ruler marks at the cell's
+ *    left edge — trim, speed and ramp aware ([ThumbStripMath.cellSourceMs]);
+ *  - the LAST cell is CROPPED by the block's clip shape, never stretched;
+ *  - only the cells intersecting the scroll viewport are composed — the
+ *    range is a derivedStateOf on the scroll position, so recomposition
+ *    happens per CELL crossing, not per scroll pixel, and a 10-minute clip
+ *    at zoom 6x composes only what is on screen (memory stays bounded by
+ *    the ViewModel's LRU thumbnail cache).
+ */
 @Composable
-private fun ThumbImage(path: String, thumbRevision: Int, viewModel: EditorViewModel) {
+private fun ThumbStrip(
+    clip: Clip,
+    trimStartMs: Long,
+    trimEndMs: Long,
+    clipStartPx: Float,
+    scrollState: androidx.compose.foundation.ScrollState,
+    viewportPx: () -> Float,
+    scale: TimelineScale,
+    projectId: String,
+    thumbRevision: Int,
+    index: Int,
+    viewModel: EditorViewModel,
+) {
+    val density = LocalDensity.current
+    // The LIVE window (during a peg drag the strip follows the cut — cells
+    // and their instants recompute from the live trims every drag frame).
+    val liveClip = clip.withTrim(trimStartMs, trimEndMs)
+    val outputDurationMs = SpeedRampPlanner.outputDurationMs(liveClip)
+    val cellCount = ThumbStripMath.cellCount(outputDurationMs)
+    val cellWidthPx = scale.timeToPx(ThumbStripMath.THUMB_INTERVAL_MS)
+    val cellWidthDp = with(density) { cellWidthPx.toDp() }
+
+    // v0.10.0 (BUG A): the file list key — identity + window + the thumbnail
+    // GENERATION revision. The revision bumps when an async generation lands
+    // (split halves, relink, trim/undo restore, import strip), which makes
+    // this remember re-read the directory the moment the files are ready.
+    val thumbFiles = remember(*ThumbFiles.rememberKey(clip, thumbRevision)) {
+        viewModel.thumbFilesForClip(clip, projectId)
+    }
+    val presentCells = thumbFiles.associateBy { file ->
+        Regex("_([0-9]+)\\.jpg$").find(file.name)?.groupValues?.get(1)?.toIntOrNull() ?: -1
+    }
+
+    // v0.10.1 (PARTE 3): the VISIBLE cell range as a derived state — reading
+    // scrollState.value inside derivedStateOf means recomposition fires when
+    // a cell crosses the viewport edge, not on every scroll pixel.
+    val visibleCells by remember(
+        clip.id, clipStartPx, cellWidthPx, cellCount,
+    ) {
+        derivedStateOf {
+            ThumbStripMath.visibleCellRange(
+                blockStartPx = clipStartPx,
+                cellWidthPx = cellWidthPx,
+                cellCount = cellCount,
+                viewportStartPx = scrollState.value.toFloat(),
+                viewportWidthPx = viewportPx().coerceAtLeast(1f),
+            )
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+    ) {
+        if (presentCells.isEmpty()) {
+            // No files yet (fresh import/split-half): the labelled
+            // placeholder keeps the strip's 48 dp height while the
+            // background generation lands.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    stringResource(R.string.clip_label, index + 1),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        for (cell in visibleCells) {
+            // The cell's left edge sits at the ruler's x for the OUTPUT time
+            // cell × 2 s — measured from the block's left edge, so a block
+            // with NO horizontal padding keeps cells exactly on ruler x's.
+            val cellLeftPx = cell * cellWidthPx
+            ThumbCell(
+                file = presentCells[cell],
+                cellWidthDp = cellWidthDp,
+                cellLeftPx = cellLeftPx,
+                thumbRevision = thumbRevision,
+                viewModel = viewModel,
+            )
+        }
+    }
+}
+
+/** One fixed-width strip cell at [cellLeftPx] — crop, never stretch. */
+@Composable
+private fun ThumbCell(
+    file: File?,
+    cellWidthDp: androidx.compose.ui.unit.Dp,
+    cellLeftPx: Float,
+    thumbRevision: Int,
+    viewModel: EditorViewModel,
+) {
     // v0.10.0 (BUG A): the revision is part of BOTH keys — regeneration
     // overwrites the file IN PLACE (same path, new frames), so the state
     // and the effect must re-run to decode the new content.
-    var bitmap by remember(path, thumbRevision) { mutableStateOf<ImageBitmap?>(null) }
-    androidx.compose.runtime.LaunchedEffect(path, thumbRevision) {
+    var bitmap by remember(file?.absolutePath, thumbRevision) {
+        mutableStateOf<ImageBitmap?>(null)
+    }
+    androidx.compose.runtime.LaunchedEffect(file?.absolutePath, thumbRevision) {
+        val path = file?.absolutePath ?: return@LaunchedEffect
         bitmap = withContext(Dispatchers.IO) {
             viewModel.loadThumbnail(path)?.asImageBitmap()
         }
     }
-    if (bitmap != null) {
-        androidx.compose.foundation.Image(
-            bitmap = bitmap!!,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .width(52.dp)
-                .fillMaxHeight(),
-        )
-    } else {
-        Box(
-            modifier = Modifier
-                .width(52.dp)
-                .fillMaxHeight()
-                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)),
-        )
+    Box(
+        modifier = Modifier
+            .offset { IntOffset(cellLeftPx.roundToInt(), 0) }
+            .width(cellWidthDp)
+            .fillMaxHeight(),
+    ) {
+        if (bitmap != null) {
+            androidx.compose.foundation.Image(
+                bitmap = bitmap!!,
+                contentDescription = null,
+                // Crop: the frame keeps its aspect ratio and fills the cell —
+                // the last cell extending past the block's edge is clipped
+                // by the block's rounded-corner clip, never stretched.
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)),
+            )
+        }
     }
 }

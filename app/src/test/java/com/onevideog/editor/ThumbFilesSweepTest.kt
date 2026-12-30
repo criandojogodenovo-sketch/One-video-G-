@@ -94,12 +94,26 @@ class ThumbFilesSweepTest {
     }
 
     @Test
-    fun `expected thumbnail count follows the trimmed window`() {
-        // count = ceil(durationSec / 2) clamped to 1..8 — the same formula
-        // generateThumbnails uses; sweep must derive the SAME count.
-        assertEquals(5, ThumbFiles.expectedCount(clip("c1")))          // 10 s
+    fun `expected thumbnail count follows the OUTPUT window at 1 per 2 s`() {
+        // v0.10.1 (PARTE 3) contract: count = ceil(OUTPUT duration / 2 s)
+        // clamped to 1..300 — the ruler's cells (the pre-PARTE-3 formula was
+        // ceil(SOURCE window / 2) with a cap of 8, which froze long clips at
+        // 8 thumbnails and ignored speed). Sweep must derive the SAME count.
+        assertEquals(5, ThumbFiles.expectedCount(clip("c1")))          // 10 s -> 5
         assertEquals(3, ThumbFiles.expectedCount(clip("c1", trimEnd = 5_000))) // 5 s -> ceil(2.5)
         assertEquals(1, ThumbFiles.expectedCount(clip("c1", trimEnd = 1_500))) // < 2 s
-        assertEquals(8, ThumbFiles.expectedCount(clip("c1", trimEnd = 20_000))) // 20 s -> cap 8
+        assertEquals(10, ThumbFiles.expectedCount(clip("c1", trimEnd = 20_000))) // 20 s -> 10 (old cap was 8)
+        // Speed enters: 20 s source at 2x -> 10 s output -> 5 cells (the
+        // pre-PARTE-3 sampler wrongly returned 10 source-window cells).
+        assertEquals(
+            5,
+            ThumbFiles.expectedCount(
+                clip("c1", trimEnd = 20_000).copy(speed = 2f),
+            ),
+        )
+        // The reasonable cap: a 10-minute clip holds its full strip; longer
+        // clips stop at 300 files.
+        assertEquals(300, ThumbFiles.expectedCount(clip("c1", trimEnd = 600_000)))
+        assertEquals(300, ThumbFiles.expectedCount(clip("c1", trimEnd = 900_000)))
     }
 }
