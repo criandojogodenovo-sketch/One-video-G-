@@ -34,6 +34,13 @@ data class DiagnosticEvent(
     val message: String? = null,
     val meta: List<Pair<String, String>> = emptyList(),
     val throwable: Throwable? = null,
+    /**
+     * v0.10.1 (PARTE 4): render the FULL cause chain with EVERY cause's
+     * complete stack (player errors and crashes — the default compact form
+     * caps at 4 causes / 8 frames, which hid the actual NPE site on the
+     * device reports).
+     */
+    val fullStack: Boolean = false,
 )
 
 /**
@@ -56,6 +63,9 @@ object EventFormatter {
 
     /** Max sanitized stack frames appended after an exception chain. */
     const val MAX_FRAMES = 8
+
+    /** v0.10.1 (PARTE 4): per-cause frame bound of the FULL rendering. */
+    const val FULL_STACK_MAX_FRAMES_PER_CAUSE = 200
 
     private const val SEP = " | "
 
@@ -88,9 +98,50 @@ object EventFormatter {
             // characters so the one-line record stays parseable.
             sb.append(SEP).append(sanitizeField(DiagSanitizer.redact(it)))
         }
-        event.throwable?.let { sb.append(SEP).append(sanitizeField(formatThrowable(it))) }
-        return truncateLine(sb.toString())
+        event.throwable?.let {
+            sb.append(SEP).append(
+                sanitizeField(
+                    if (event.fullStack) formatThrowableFull(it) else formatThrowable(it),
+                ),
+            )
+        }
+        return truncateLine(
+            sb.toString(),
+            if (event.fullStack) FULL_STACK_MAX_LINE_CHARS else MAX_LINE_CHARS,
+        )
     }
+
+    /**
+     * v0.10.1 (PARTE 4): the FULL rendering for player errors and crashes —
+     * EVERY cause in the chain, each with its COMPLETE (sanitized) stack.
+     * Bounded only by [FULL_STACK_MAX_FRAMES_PER_CAUSE] (a pathological
+     * recursion guard) and the line cap.
+     */
+    fun formatThrowableFull(t: Throwable): String = runCatching {
+        val sb = StringBuilder(256)
+        var current: Throwable? = t
+        var depth = 0
+        while (current != null && depth < 32) {
+            if (depth > 0) sb.append(" <- caused by ")
+            sb.append("exc=").append(current.javaClass.name)
+            current.message?.takeIf { it.isNotBlank() }?.let {
+                sb.append('(').append(DiagSanitizer.redact(it)).append(')')
+            }
+            val frames = current.stackTrace
+                .take(FULL_STACK_MAX_FRAMES_PER_CAUSE)
+                .map { DiagSanitizer.sanitizeFrame(it) }
+                .filter { it.isNotBlank() }
+            if (frames.isNotEmpty()) {
+                sb.append(" frames[").append(depth).append("]=")
+                    .append(frames.joinToString(";"))
+            }
+            val cause = current.cause
+            if (cause === current) break
+            current = cause
+            depth++
+        }
+        sb.toString()
+    }.getOrDefault("exc=<format-failure:${t.javaClass.simpleName}>")
 
     /**
      * Flattens a throwable chain into `Class(msg) <- caused by Class(msg) ...`
@@ -124,6 +175,11 @@ object EventFormatter {
     private fun sanitizeValue(raw: String): String =
         DiagSanitizer.redact(sanitizeField(raw))
 
-    private fun truncateLine(line: String): String =
-        if (line.length <= MAX_LINE_CHARS) line else line.take(MAX_LINE_CHARS) + "…<truncated>"
+    /** v0.10.1 (PARTE 4): full-stack lines carry the complete chains, so they
+     * get their own (still bounded) budget — a stack-heavy line stays well
+     * under the 1 MB rotation cap while NEVER hiding a cause or frame. */
+    const val FULL_STACK_MAX_LINE_CHARS = 24_000
+
+    private fun truncateLine(line: String, maxChars: Int = MAX_LINE_CHARS): String =
+        if (line.length <= maxChars) line else line.take(maxChars) + "…<truncated>"
 }

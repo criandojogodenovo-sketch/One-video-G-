@@ -394,6 +394,10 @@ fun PreviewStage(viewModel: EditorViewModel) {
                     "preview player error",
                     throwable = error,
                     meta = listOf("code" to error.errorCodeName),
+                    // v0.10.1 (PARTE 4): the full stack of EVERY cause — the
+                    // device reports must identify the failing GL program
+                    // without a debugger attached.
+                    fullStack = true,
                 )
                 val isProcessingError =
                     PlaybackErrorPolicy.classify(error.errorCode) ==

@@ -13,8 +13,9 @@ android {
         applicationId = "com.onevideog.editor"
         minSdk = 24
         targetSdk = 34
-        versionCode = 30
-        versionName = "0.10.0"
+        // v0.10.1 (PARTE 4): new versionCode for every APK build.
+        versionCode = 31
+        versionName = "0.10.1"
 
         // Keep only the locales the app ships so resource resolution is deterministic.
         resourceConfigurations += listOf("en", "pt")
