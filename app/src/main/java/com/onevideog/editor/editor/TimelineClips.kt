@@ -39,12 +39,21 @@ object TimelineClips {
      * their concatenated timeline windows, overlays and audio clips keep
      * their absolute windows. Order: video first (timeline order), then
      * audio, then overlays — matches the track order drawn by the timeline.
+     *
+     * v0.10.0 (AUDIT c): the video windows use the RAMP-AWARE footprint
+     * ([SpeedRampPlanner.outputDurationMs]) — the same number
+     * [ProjectMath]/[TimelineLogic]/the export composition read. The
+     * previous [Clip.effectiveDurationMs] basis ignored the ramp, so a
+     * ramped clip's bar was LONGER than the clip the preview plays and the
+     * export exports: every subsequent clip's bar sat at the wrong offset
+     * and "is the playhead inside this clip" answered wrong past the real
+     * end. Constant-speed clips keep the exact previous value.
      */
     fun all(project: OvgProject): List<TimelineClip> {
         val result = mutableListOf<TimelineClip>()
         var acc = 0L
         for (clip in project.clips) {
-            val dur = clip.effectiveDurationMs
+            val dur = SpeedRampPlanner.outputDurationMs(clip)
             result += TimelineClip(
                 id = clip.id,
                 kind = ClipKind.VIDEO,

@@ -179,7 +179,18 @@ fun PreviewStage(viewModel: EditorViewModel) {
             // crash composition teardown — the player keeps releasing in the
             // background; rethrowing here would kill the editor AFTER the
             // player is already gone. Not a silent swallow: it is logged.
+            //
+            // v0.10.0 (BUG C — owner reproduction op=pvw-4d8cd7f1: edit
+            // câmara/curvas -> sair do editor -> "Detaching surface timed
+            // out"): teardown ORDER — clear the video surface binding and
+            // STOP the player BEFORE the navigation destroys the PlayerView
+            // surface, so release() has nothing left to detach from a dying
+            // surface and no longer blocks on the GL pipeline re-init.
+            // Android-only (surface/thread plumbing) — NÃO TESTADO em JVM,
+            // verificado no dispositivo em rc.2.
             runCatching { player.playWhenReady = false }
+            runCatching { player.clearVideoSurface() }
+            runCatching { player.stop() }
             try {
                 player.release()
             } catch (t: Throwable) {
@@ -652,6 +663,38 @@ fun PreviewStage(viewModel: EditorViewModel) {
                     ),
                 )
             }
+        } else {
+            // v0.10.0 (BUG A — owner reproduction op=pvw-d3c53b2f: project
+            // com Desfoque -> sair -> reabrir -> NPE wrapped as
+            // ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED): the FIRST attach of
+            // the saved effect list ran before the PlayerView surface was
+            // attached/laid out — the GL pipeline initialises with no video
+            // output on the affected device class. The first attach now waits
+            // (bounded 2.5 s) for the surface gate — the same READY-gate
+            // family the v0.9.3 same-clip rebuilds use. Android-only (surface
+            // plumbing) — NÃO TESTADO em JVM, verificado no rc.2.
+            if (surfaceSize.first <= 0 || surfaceSize.second <= 0) {
+                val surfaceStartMs = android.os.SystemClock.elapsedRealtime()
+                while (
+                    surfaceSize.first <= 0 && surfaceSize.second <= 0 &&
+                    android.os.SystemClock.elapsedRealtime() - surfaceStartMs < 2_500L
+                ) {
+                    delay(50)
+                    if (!isActive) return@LaunchedEffect
+                }
+                DiagnosticsLogger.d(
+                    "preview", "PREVIEW_SURFACE_GATE", previewOpId,
+                    "first effect attach waited for the player surface (BUG A gate)",
+                    meta = listOf(
+                        "surfaceW" to surfaceSize.first.toString(),
+                        "surfaceH" to surfaceSize.second.toString(),
+                        "waitedMs" to
+                            (android.os.SystemClock.elapsedRealtime() - surfaceStartMs)
+                                .toString(),
+                        "playerState" to playbackStateName(player.playbackState),
+                    ),
+                )
+            }
         }
         val effects = DiagContext.withOp(previewOpId) {
             if (glEffectsSuspended) {
@@ -743,6 +786,34 @@ fun PreviewStage(viewModel: EditorViewModel) {
             player.seekTo(localMs.coerceAtMost(currentClip.effectiveDurationMs))
             player.playWhenReady = state.isPlaying
         } else {
+            // v0.10.0 (BUG A — op=pvw-d3c53b2f): the FIRST prepare of a clip
+            // must not race the (surface-gated) first effect attach — the
+            // Media3 contract requires setVideoEffects BEFORE prepare for the
+            // first item. Bounded latch on the applied revision (5 s — wider
+            // than the 2.5 s surface gate so the attach always wins); on a
+            // bounded timeout the prepare proceeds anyway (the degraded path
+            // recovers the ordering at the next rebuild).
+            if (lastAppliedRevision != effectsRevision) {
+                val latchStartMs = android.os.SystemClock.elapsedRealtime()
+                while (
+                    lastAppliedRevision != effectsRevision &&
+                    android.os.SystemClock.elapsedRealtime() - latchStartMs < 5_000L
+                ) {
+                    delay(50)
+                    if (!isActive) return@LaunchedEffect
+                }
+                DiagnosticsLogger.d(
+                    "preview", "PREVIEW_FIRST_LOAD_LATCH", previewOpId,
+                    "first load waited for the gated effect attach (BUG A ordering)",
+                    meta = listOf(
+                        "revision" to effectsRevision.toString(),
+                        "applied" to lastAppliedRevision.toString(),
+                        "waitedMs" to
+                            (android.os.SystemClock.elapsedRealtime() - latchStartMs)
+                                .toString(),
+                    ),
+                )
+            }
             player.setMediaItem(
                 mediaItemFor(currentClip),
                 localMs.coerceAtMost(currentClip.effectiveDurationMs),
@@ -832,6 +903,14 @@ fun PreviewStage(viewModel: EditorViewModel) {
     // cover every commit family: seeks + scrub end (seekToken), audio
     // trim/move (audioClips), video trim (videoDurationMs — the audio must
     // re-clamp to the new video end immediately, the v0.2.5 contract).
+    // v0.10.0 (BUG B — owner reproduction: play with an audio track ->
+    // apply Desfoque/curvas/câmara -> video BUFFERING with the target
+    // frozen -> 12 audio re-seeks / 4 s, targetMs=2403 fixed): the sync now
+    // carries the video-READY gate — while the video pipeline is rebuilding
+    // the audio HOLDS (paused, no re-seeks, no AUDIO_SYNC spam) and resumes
+    // synchronized on the first READY decision (AudioPreviewSync.decide,
+    // pure + injected clock, RED->GREEN in AudioPreviewSyncRebuildGateTest).
+    // Clip-less projects have no video player to wait for — always ready.
     LaunchedEffect(
         state.isPlaying,
         audioClips,
@@ -839,8 +918,11 @@ fun PreviewStage(viewModel: EditorViewModel) {
         viewModel.seekToken.collectAsState().value,
     ) {
         while (isActive) {
+            val videoReady =
+                project.clips.isEmpty() || playerState == Player.STATE_READY
             audioController.sync(
                 audioClips, state.playheadMs, state.isPlaying, videoDurationMs,
+                videoReady = videoReady,
             )
             delay(100)
         }
@@ -953,6 +1035,14 @@ fun PreviewStage(viewModel: EditorViewModel) {
                 },
                 update = { view ->
                     view.player = player
+                },
+                // v0.10.0 (BUG C — op=pvw-4d8cd7f1): unbind the PlayerView
+                // from the player when the composition leaves — the surface
+                // stops being owned BEFORE the navigation destroys the view,
+                // complementing the player-side clearVideoSurface() in the
+                // dispose sequence above.
+                onRelease = { view ->
+                    runCatching { view.player = null }
                 },
                 modifier = Modifier.fillMaxSize(),
             )

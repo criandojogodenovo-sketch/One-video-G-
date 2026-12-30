@@ -1,6 +1,6 @@
 name: Android Release APK
 
-# One Video G — signed release APK pipeline.
+# Flame Editor — signed release APK pipeline (formerly One Video G).
 # Builds ONLY the release variant (per project policy), runs unit tests,
 # verifies the APK signature with apksigner, uploads the artifact and
 # publishes the signed APK to a rolling GitHub Release on main.
@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "0.9.4"
+  APP_VERSION: "0.10.0"
 
 jobs:
   release:
@@ -69,27 +69,27 @@ jobs:
 
       - name: Rename APK
         run: |
-          cp app/build/outputs/apk/release/app-release.apk "OneVideoG-v${APP_VERSION}-release.apk"
-          sha256sum "OneVideoG-v${APP_VERSION}-release.apk" | tee OneVideoG-v${APP_VERSION}-release.apk.sha256
+          cp app/build/outputs/apk/release/app-release.apk "FlameEditor-v${APP_VERSION}-release.apk"
+          sha256sum "FlameEditor-v${APP_VERSION}-release.apk" | tee FlameEditor-v${APP_VERSION}-release.apk.sha256
 
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OneVideoG-release-apk
+          name: FlameEditor-release-apk
           path: |
-            OneVideoG-v${{ env.APP_VERSION }}-release.apk
-            OneVideoG-v${{ env.APP_VERSION }}-release.apk.sha256
+            FlameEditor-v${{ env.APP_VERSION }}-release.apk
+            FlameEditor-v${{ env.APP_VERSION }}-release.apk.sha256
           if-no-files-found: error
 
       - name: Publish signed APK to GitHub Release (main only)
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          APK: "OneVideoG-v${{ env.APP_VERSION }}-release.apk"
+          APK: "FlameEditor-v${{ env.APP_VERSION }}-release.apk"
         run: |
           gh release delete latest --yes --cleanup-tag 2>/dev/null || true
           gh release create latest "$APK" "$APK.sha256" \
-            --title "One Video G — Signed Release APK (v${APP_VERSION})" \
+            --title "Flame Editor — Signed Release APK (v${APP_VERSION})" \
             --notes "APK de lançamento assinado / Signed release APK.
 
           Instalação / Install:

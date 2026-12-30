@@ -1,0 +1,21 @@
+BUG A — RED run (pré-correcção)
+==============================
+Branch: feat/flame-editor-v0.10.0, pré-correcção. Os stubs reflectem a semântica ACTUAL:
+  - ThumbFiles.rememberKey NÃO incluía a revisão de geração (equivale ao
+    remember(clip.id, trimEnd, trimStart) do TimelineStrip);
+  - ThumbInvalidation devolvia sempre vazio (nada invalidava / nada era regenerado).
+Comando: ./gradlew --no-daemon testReleaseUnitTest --tests com.onevideog.editor.ThumbInvalidationTest
+
+> Task :app:testReleaseUnitTest FAILED
+ThumbInvalidationTest > undo of a relink flags the clip even with the same window FAILED
+    java.lang.AssertionError at ThumbInvalidationTest.kt:171
+ThumbInvalidationTest > remember key changes when the thumbnail generation revision changes FAILED
+    java.lang.AssertionError at ThumbInvalidationTest.kt:72
+ThumbInvalidationTest > redo of a split flags the first half for regeneration FAILED
+    java.lang.AssertionError at ThumbInvalidationTest.kt:124
+ThumbInvalidationTest > undo of a split flags the original clip for regeneration FAILED
+    java.lang.AssertionError at ThumbInvalidationTest.kt:110
+ThumbInvalidationTest > undo of a trim flags the clip FAILED
+    java.lang.AssertionError at ThumbInvalidationTest.kt:161
+10 tests completed, 5 failed
+BUILD FAILED in 46s

@@ -1,0 +1,50 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Checking the license for package Android SDK Platform-Tools in /home/z/my-project/android-sdk/licenses
+Warning: License for package Android SDK Platform-Tools not accepted.
+WARNING: platform-tools package is not installed. Please accept the installation licence to continue
+> Task :app:buildKotlinToolingMetadata
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preReleaseBuild UP-TO-DATE
+> Task :app:generateReleaseBuildConfig
+> Task :app:generateReleaseResValues
+> Task :app:checkReleaseAarMetadata
+> Task :app:mapReleaseSourceSetPaths
+> Task :app:generateReleaseResources
+> Task :app:packageReleaseResources
+> Task :app:parseReleaseLocalResources
+> Task :app:createReleaseCompatibleScreenManifests
+> Task :app:extractDeepLinksRelease
+> Task :app:processReleaseMainManifest
+> Task :app:processReleaseManifest
+> Task :app:processReleaseManifestForPackage
+> Task :app:javaPreCompileRelease
+> Task :app:preReleaseUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileReleaseUnitTest
+> Task :app:mergeReleaseResources
+> Task :app:processReleaseResources
+> Task :app:compileReleaseKotlin
+w: file:///home/z/my-project/one-video-g/app/src/main/java/com/onevideog/editor/editor/ExportManager.kt:557:26 'fun setTransformationRequest(p0: TransformationRequest): Transformer.Builder' is deprecated. Deprecated in Java.
+w: file:///home/z/my-project/one-video-g/app/src/main/java/com/onevideog/editor/editor/ExportManager.kt:626:29 'static field PROGRESS_STATE_NO_TRANSFORMATION: Int' is deprecated. Deprecated in Java.
+w: file:///home/z/my-project/one-video-g/app/src/main/java/com/onevideog/editor/ui/editor/EditorScreen.kt:535:33 'val Icons.Filled.VolumeUp: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.VolumeUp.
+w: file:///home/z/my-project/one-video-g/app/src/main/java/com/onevideog/editor/ui/editor/OverlaySheets.kt:651:30 'val Icons.Filled.KeyboardArrowLeft: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowLeft.
+w: file:///home/z/my-project/one-video-g/app/src/main/java/com/onevideog/editor/ui/editor/OverlaySheets.kt:670:30 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+
+> Task :app:compileReleaseJavaWithJavac
+> Task :app:bundleReleaseClassesToRuntimeJar
+> Task :app:bundleReleaseClassesToCompileJar
+> Task :app:processReleaseJavaRes
+
+> Task :app:compileReleaseUnitTestKotlin
+w: file:///home/z/my-project/one-video-g/app/src/test/java/com/onevideog/editor/ExportPreflightTest.kt:38:19 'fun createTempDir(prefix: String = ..., suffix: String? = ..., directory: File? = ...): File' is deprecated. Avoid creating temporary directories in the default temp location with this function due to too wide permissions on the newly created directory. Use kotlin.io.path.createTempDirectory instead.
+w: file:///home/z/my-project/one-video-g/app/src/test/java/com/onevideog/editor/GainAutomationAudioProcessorTest.kt:365:20 Check for instance is always 'true'.
+w: file:///home/z/my-project/one-video-g/app/src/test/java/com/onevideog/editor/ThumbFilesSweepTest.kt:29:35 'fun createTempDir(prefix: String = ..., suffix: String? = ..., directory: File? = ...): File' is deprecated. Avoid creating temporary directories in the default temp location with this function due to too wide permissions on the newly created directory. Use kotlin.io.path.createTempDirectory instead.
+
+> Task :app:compileReleaseUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processReleaseUnitTestJavaRes
+> Task :app:testReleaseUnitTest
+
+BUILD SUCCESSFUL in 1m 48s
+25 actionable tasks: 25 executed
+EXIT:0

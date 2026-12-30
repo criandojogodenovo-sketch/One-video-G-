@@ -77,11 +77,34 @@ class OpRegistry(private val capacity: Int = DEFAULT_CAPACITY) {
     companion object {
         const val DEFAULT_CAPACITY = 24
         const val KIND_IMAGE_IMPORT = "image-import"
+
+        /** v0.10.0 (BUG D — cosmetic): video/audio imports were registered
+         *  with kind=image-import. The op id PREFIX is the durable
+         *  discriminator (the subsystem is "import" for all three families). */
+        const val KIND_VIDEO_IMPORT = "video-import"
+        const val KIND_AUDIO_IMPORT = "audio-import"
         const val KIND_EXPORT = "export"
 
         /** New correlation id: `<prefix>-<8 hex>`. */
         fun newOpId(prefix: String, seed: Long = System.nanoTime()): String =
             "$prefix-" + Integer.toHexString(seed.hashCode()).padStart(8, '0')
+
+        /**
+         * v0.10.0 (BUG D): ONE definition of the registry kind, shared by the
+         * live logger ([DiagnosticsLogger]) and the restart replay
+         * ([DiagRegistryReplay]) so the two can never drift. "import"
+         * subsystems split by op id prefix: vid-/aud-/img-; anything else
+         * (and a null op) keeps the image-import default of the v0.2.x era.
+         */
+        fun kindFor(subsystem: String, opId: String?): String = when (subsystem) {
+            "import" -> when {
+                opId != null && opId.startsWith("vid-") -> KIND_VIDEO_IMPORT
+                opId != null && opId.startsWith("aud-") -> KIND_AUDIO_IMPORT
+                else -> KIND_IMAGE_IMPORT
+            }
+            "export" -> KIND_EXPORT
+            else -> subsystem
+        }
     }
 }
 
@@ -225,7 +248,7 @@ object DiagRegistryReplay {
             val parsed = parse(line) ?: continue
             registry.record(
                 opId = parsed.opId,
-                kind = kindFor(parsed.subsystem),
+                kind = OpRegistry.kindFor(parsed.subsystem, parsed.opId),
                 stage = parsed.stage,
                 severity = parsed.severity,
                 atMs = parsed.epochMs,
@@ -268,12 +291,6 @@ object DiagRegistryReplay {
         java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.US)
             .parse(raw)?.time
     }.getOrNull() ?: 0L
-
-    internal fun kindFor(subsystem: String): String = when (subsystem) {
-        "import" -> OpRegistry.KIND_IMAGE_IMPORT
-        "export" -> OpRegistry.KIND_EXPORT
-        else -> subsystem
-    }
 
     /** Mirrors the write-time final-state mapping. */
     internal fun finalStateFor(stage: String, severity: Severity): String? = when {

@@ -187,7 +187,10 @@ object DiagnosticsLogger {
         if (opId != null) {
             registry.record(
                 opId = event.opId ?: opId,
-                kind = kindFor(subsystem),
+                // v0.10.0 (BUG D): the shared kind mapping — vid-/aud-/img-
+                // prefixes split the import family; one definition, no drift
+                // with the restart replay.
+                kind = OpRegistry.kindFor(subsystem, event.opId),
                 stage = event.stage,
                 severity = severity,
                 atMs = event.epochMs,
@@ -363,12 +366,6 @@ object DiagnosticsLogger {
         clearExportMarker()
         refreshStats()
         i("diag", "CLEAR", null, "diagnostic logs cleared by user")
-    }
-
-    private fun kindFor(subsystem: String): String = when (subsystem) {
-        "import" -> OpRegistry.KIND_IMAGE_IMPORT
-        "export" -> OpRegistry.KIND_EXPORT
-        else -> subsystem
     }
 
     private fun finalStateFor(stage: String, severity: Severity): String? = when {

@@ -69,10 +69,20 @@ class TrimDragSession(
 
     /**
      * One pointer movement. Advances ONLY the live values — never a seek.
-     * Math identical to the v0.9.3 per-frame code (minus its seek).
+     *
+     * v0.10.0 (AUDIT e): the px -> source-ms rate is the RAMP FACTOR at the
+     * dragged edge's current position ([SpeedRampPlanner.factorAtLocalMs] on
+     * the edge's constant-speed domain time) — the pre-v0.10.0 code used the
+     * constant `clip.speed`, so on ramped clips the peg drifted away from the
+     * finger (up to MAX_FACTOR x at a 4x tail) and the committed trim landed
+     * at a different source frame than the one under the finger. Clips
+     * without a valid ramp keep EXACTLY the previous math (the factor is
+     * clip.speed there).
      */
     fun update(deltaPx: Float) {
-        val deltaSource = scale.pxToTime(deltaPx) * clip.speed
+        val deltaMs = scale.pxToTime(deltaPx)
+        val factor = SpeedRampPlanner.factorAtLocalMs(clip, edgeDomainMs())
+        val deltaSource = deltaMs * factor
         when (peg) {
             Peg.START -> {
                 val currentStart = liveTrimStartMs
@@ -90,6 +100,22 @@ class TrimDragSession(
                 liveTrimStartMs = clip.trimStartMs
             }
         }
+    }
+
+    /**
+     * The dragged edge's position on the clip's constant-speed ramp domain
+     * (source = trimStart + t * clip.speed, so t = (edge - trimStart) /
+     * clip.speed), clamped to the domain — where [factorAtLocalMs] evaluates
+     * the current local ramp rate.
+     */
+    private fun edgeDomainMs(): Long {
+        val edgeSourceMs = when (peg) {
+            Peg.START -> liveTrimStartMs
+            Peg.END -> liveTrimEndMs
+        }
+        return ((edgeSourceMs - clip.trimStartMs).toDouble() / clip.speed)
+            .roundToLong()
+            .coerceIn(0L, clip.effectiveDurationMs)
     }
 
     /**

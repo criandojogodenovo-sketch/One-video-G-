@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- One Video G works fully offline. Media access uses the Storage Access
+    <!-- Flame Editor works fully offline. Media access uses the Storage Access
          Framework document picker, so no broad storage permissions are needed. -->
     <uses-feature
         android:name="android.hardware.camera"

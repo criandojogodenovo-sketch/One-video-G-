@@ -6,7 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 /**
- * One Video G — v0.9.2/v0.9.3 visual identity, derived from the app icon:
+ * Flame Editor (formerly One Video G) — v0.9.2/v0.9.3 visual identity, derived from the app icon:
  * deep-black canvas, glazed metallic orange accents and graphite-metal
  * surfaces with a thin light edge on top (light 2.5D feel, gradient/shadow
  * only — no heavy blur, no shaders, so it stays smooth on weak GPUs).

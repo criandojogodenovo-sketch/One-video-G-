@@ -120,7 +120,7 @@ fun DiagnosticsSection(settings: SettingsRepository) {
             val ok = runCatching {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(
-                    ClipData.newPlainText("One Video G diagnostics", DiagnosticsLogger.buildReport()),
+                    ClipData.newPlainText("Flame Editor diagnostics", DiagnosticsLogger.buildReport()),
                 )
             }.isSuccess
             Toast.makeText(

@@ -12,7 +12,6 @@ import com.onevideog.editor.diag.DiagSanitizer
 import com.onevideog.editor.diag.DiagnosticsLogger
 import com.onevideog.editor.diag.ImageImportStages
 import java.io.File
-import kotlin.math.ceil
 
 /**
  * Media import pipeline built on the Storage Access Framework.
@@ -195,10 +194,16 @@ class MediaImporter(private val context: Context) {
      * Generates up to [MAX_THUMBS_PER_CLIP] thumbnails for [clip], sampled
      * across its trimmed range, each downscaled to [THUMB_WIDTH] px.
      * Failures are logged (sanitized) but remain best-effort.
+     *
+     * v0.10.0 (AUDIT a): the clip's STALE thumbnail files are swept FIRST
+     * ([ThumbFiles.sweep]) — after a trim or a split the window is narrower
+     * than the one the old files were sampled from, and the timeline must
+     * never keep showing pre-split tail frames. The second half of a split
+     * has a NEW id (no files at all until the ViewModel regenerates them).
      */
     fun generateThumbnails(clip: Clip, thumbsDir: File, thumbWidth: Int = THUMB_WIDTH): Int {
-        val durationSec = (clip.trimEndMs - clip.trimStartMs) / 1000.0
-        val count = ceil(durationSec / 2.0).toInt().coerceIn(1, MAX_THUMBS_PER_CLIP)
+        ThumbFiles.sweep(clip, thumbsDir)
+        val count = ThumbFiles.expectedCount(clip)
         val retriever = MediaMetadataRetriever()
         var written = 0
         try {
@@ -256,6 +261,16 @@ class ThumbnailCache(maxBytes: Int = 6 * 1024 * 1024) {
 
     fun put(path: String, bitmap: Bitmap) {
         cache.put(path, bitmap)
+    }
+
+    /**
+     * v0.10.0 (BUG A): regeneration OVERWRITES files in place (same
+     * `${id}_i.jpg` paths, new frames), so the decoded bitmaps under those
+     * paths are stale. Evicted when the generation revision bumps — the
+     * next read decodes the fresh files.
+     */
+    fun evictAll() {
+        cache.evictAll()
     }
 }
 
