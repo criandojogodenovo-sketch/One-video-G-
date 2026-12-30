@@ -30,13 +30,18 @@ Commits (um por parte, pela ordem pedida):
 5. `ba534fb` — PARTE 5: investigação (NÃO REPRODUZIDO)
 6. `e555881` — ci: APP_VERSION 0.10.1 (nome do artefacto)
 
-APK de teste: CI (workflow `Android Release APK`, run **#74**, commit
-`e555881`) — assinado com as secrets do repositório, verificado com
-apksigner, artefacto `FlameEditor-v0.10.1-release.apk`. Verificação LOCAL do
-mesmo código: `app-release-unsigned.apk` construída nesta execução com
-`aapt` (versionCode **31**, versionName **0.10.1**, label «Flame Editor») —
-sha256 `b3330281f3b04c385f1df0e7168350e11190c5e19883331e697821de1becb244`
-(não assinada localmente — a assinada é a da CI).
+APK de teste: CI **VERDE** — workflow `Android Release APK`, run **#74**
+(completed/success, commit `e555881`, branch `feat/flame-editor-v0.10.0`):
+`testReleaseUnitTest` 669/0, `assembleRelease` assinado com as secrets do
+repositório, `apksigner verify` **Verifies / v2 true**, artefacto
+`FlameEditor-v0.10.1-release.apk` (verificado também nesta execução, depois
+de descarregado: sha256
+`8455f3d3adac3e93d7332a1b925e851a9aa555f3a0a497385724e5673ec810f8`, aapt:
+versionCode **31**, versionName **0.10.1**, label «Flame Editor»). O passo
+«Publish to GitHub Release» ficou skipped por estar fora da main — SEM
+merge, como pedido. Verificação LOCAL do mesmo código antes da CI:
+`app-release-unsigned.apk` com `aapt` (idêntica em código; sha256
+`b3330281f3b04c385f1df0e7168350e11190c5e19883331e697821de1becb244`).
 
 ---
 
@@ -193,8 +198,10 @@ inventado, como pedido.
 - **Sem refactors fora do âmbito:** nenhum ficheiro além dos listados por
   parte; `degradedPreviewEffects` mantido (a degradação total iguala-o por
   construção).
-- **CI verde:** run CI **#74** no branch (verificado localmente:
-  `testReleaseUnitTest` 669/0 e `assembleRelease` + aapt na mesma árvore).
+- **CI verde:** run CI **#74** completed/success no branch (todas as etapas
+  verdes; teste de unidade release 669/0 na própria CI) + verificação local
+  idêntica (testReleaseUnitTest 669/0, assembleRelease, aapt, apksigner no
+  artefacto descarregado).
 - **APK:** assinado na CI (artefacto FlameEditor-v0.10.1-release.apk);
   local não-assinada verificada (sha256 acima).
 - **NÃO TESTADO no dispositivo:** TUDO o que é Android (GL, surface,
