@@ -82,6 +82,12 @@ object AudioPreviewSync {
      * @param playing the desired playback state (the preview play button).
      * @param snapshot null = the player does not exist yet (it will be
      *   created with the CURRENT window, so only play/seek remain).
+     * @param videoReady v0.10.0 (BUG B — device loop, 12 re-seeks / 4 s with
+     *   targetMs frozen at 2403): true while the preview VIDEO player is
+     *   READY (or the project has no video to wait for). While false — the
+     *   video pipeline is rebuilding / BUFFERING — the audio HOLDS: pause if
+     *   audible, never re-seek, never rebuild the window; it resumes
+     *   synchronized in the first decision after READY.
      */
     fun decide(
         clip: AudioClipItem,
@@ -89,7 +95,21 @@ object AudioPreviewSync {
         videoDurationMs: Long,
         playing: Boolean,
         snapshot: PlayerSnapshot?,
+        videoReady: Boolean = true,
     ): Decision {
+        if (!videoReady) {
+            // v0.10.0 (BUG B): the video pipeline is rebuilding (owner repro:
+            // apply Desfoque/curvas/câmara while playing with audio — the
+            // video goes BUFFERING with the playhead frozen, and the drift
+            // corrector re-seeked the AUDIO to the frozen target 12x/4 s,
+            // targetMs=2403; one documented re-seek fired at drift=122 ms
+            // through the rebuild path, below the 150 ms threshold). HOLD:
+            // pause if audible, no seek, no window rebuild, no evidence —
+            // the first READY decision resumes the clip synchronized (seek
+            // if drifted + play).
+            val pause = snapshot?.isPlaying == true
+            return Decision(false, null, if (pause) false else null, null)
+        }
         val windowPos = AudioTimeline.windowPositionAt(clip, playheadMs, videoDurationMs)
         if (windowPos == null) {
             // Silent here (outside the clip window / past the video end):

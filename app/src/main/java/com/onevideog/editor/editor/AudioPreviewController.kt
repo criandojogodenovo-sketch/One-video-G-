@@ -75,12 +75,13 @@ class AudioPreviewController(context: Context) {
         playheadMs: Long,
         playing: Boolean,
         videoDurationMs: Long,
+        videoReady: Boolean = true,
     ) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler.post { sync(audioClips, playheadMs, playing, videoDurationMs) }
+            mainHandler.post { sync(audioClips, playheadMs, playing, videoDurationMs, videoReady) }
             return
         }
-        runCatching { syncOnMain(audioClips, playheadMs, playing, videoDurationMs) }
+        runCatching { syncOnMain(audioClips, playheadMs, playing, videoDurationMs, videoReady) }
             .onFailure { Log.w(TAG, "audio sync skipped: ${it.javaClass.simpleName}") }
     }
 
@@ -90,6 +91,7 @@ class AudioPreviewController(context: Context) {
         playheadMs: Long,
         playing: Boolean,
         videoDurationMs: Long,
+        videoReady: Boolean = true,
     ) {
         // Drop players of removed or failed clips.
         val validIds = audioClips.map { it.id }.toSet()
@@ -141,6 +143,10 @@ class AudioPreviewController(context: Context) {
             // that left the audio CONTENT offset by the trim delta), drift
             // correction at 150 ms, and the AUDIO_SYNC evidence rule
             // (only on correction or residual drift > 100 ms).
+            // v0.10.0 (BUG B — audio loop during a video rebuild): the
+            // decision is taken WITH the video-READY gate — while the video
+            // pipeline rebuilds (BUFFERING/IDLE/ENDED), the audio holds
+            // (paused, no re-seeks) instead of chasing a frozen target.
             val decision = AudioPreviewSync.decide(
                 clip = clip,
                 playheadMs = playheadMs,
@@ -152,6 +158,7 @@ class AudioPreviewController(context: Context) {
                     positionMs = active.currentPosition,
                     isPlaying = active.isPlaying,
                 ),
+                videoReady = videoReady,
             )
             if (decision.rebuildWindow) {
                 // ONE re-prepare per edit commit: rebuild the item with the
@@ -188,7 +195,10 @@ class AudioPreviewController(context: Context) {
                     )
                 }
             }
-            if (playing) {
+            // v0.10.0 (BUG B): the tail respects the SAME gate — the audio
+            // never starts (or keeps) playing while the video is not READY;
+            // it resumes synchronized on the first READY decision.
+            if (playing && videoReady) {
                 if (!active.isPlaying) active.play()
             } else {
                 if (active.isPlaying) active.pause()
