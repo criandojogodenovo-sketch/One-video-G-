@@ -1,0 +1,8 @@
+BUG A — GREEN run (pós-correcção)
+=================================
+Comando: ./gradlew --no-daemon testReleaseUnitTest   (suite COMPLETA)
+
+Total medido a partir dos relatórios XML (testReleaseUnitTest): 625 testes,
+0 falhas, 0 saltados — 615 pré-existentes + 10 novos (ThumbInvalidationTest).
+
+BUILD SUCCESSFUL in 17s

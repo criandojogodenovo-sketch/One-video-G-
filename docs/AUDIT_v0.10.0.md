@@ -185,6 +185,54 @@ trimado cai em [1_000, 3_000] item-local — não deslocado pelo trimStart).
 
 ---
 
+
+---
+
+## §9 (BUG A — pós-auditoria, porta "BUG"): miniaturas não aparecem quando a geração assíncrona termina
+
+**Relato:** após dividir um clipe as miniaturas podem não aparecer —
+`TimelineStrip.kt` cachava a lista de ficheiros com
+`remember(clip.id, trimEnd, trimStart)` e a geração é assíncrona, sem nada
+que invalide a cache quando termina.
+
+**Causa raiz (confirmada):** três caches sem sinal de invalidação:
+1. a LISTA de ficheiros por clipe (`remember(clip.id, trimEnd, trimStart)`)
+   — a 2.ª metade compõe-se ANTES de os ficheiros existirem e cacheia a
+   lista vazia para sempre; a 1.ª metade cacheia a cauda obsoleta;
+2. o BITMAP descodificado (`ThumbImage`: `remember(path)` +
+   `LaunchedEffect(path)`) — a regeneração SOBRESCREVE os ficheiros no
+   MESMO caminho, portanto nem uma eventual re-leitura da lista refrescaria
+   os píxeis;
+3. o `ThumbnailCache` (LruCache por caminho) — mesmo problema.
+Agravado em undo/redo: a restauração devolve um clip cujos ficheiros em
+disco foram re-amostrados para a janela/fonte do OUTRO estado (1.ª metade
+compartilha o id original; split/trim/relink reescrevem os ficheiros).
+
+**Correcção (causa raiz):**
+- `UiState.thumbRevision` — revisão de geração, bumped SEMPRE que uma
+  geração assíncrona termina (`regenerateThumbsAsync`, o ÚNICO caminho:
+  split, relink e restaurações), com `thumbnailCache.evictAll()` no mesmo
+  instante;
+- `ThumbFiles.rememberKey(clip, thumbRevision)` — a chave do remember passa
+  a incluir a revisão (fonte única, pura);
+- `ThumbInvalidation.clipsNeedingRegeneration(before, after)` — após
+  undo/redo, os clips cuja (uri, trimStart, trimEnd) mudou entre estados
+  são regenerados (undo de split/trim/relink); clips que só chegam ou só
+  saem nunca são marcados;
+- `ThumbImage` recebe a revisão nas duas chaves (estado + efeito).
+
+**Teste (fail-before/pass-after):** `ThumbInvalidationTest` (10 testes).
+RED real medido: com a semântica ACTUAL (chave sem revisão; invalidação
+sempre vazia), **10 corridos, 5 FALHADOS** — ver
+`docs/evidence/bug-a-red.log`. GREEN: 10/10; suite completa 625 testes,
+0 falhas — ver `docs/evidence/bug-a-green.log`. Nenhum teste existente
+foi alterado (a suite só cresceu 615 → 625).
+
+**NÃO TESTADO (JVM):** a orquestração no ViewModel (bump após a geração
+aterrar; agendamento pós-restauração) e a recomposição da timeline são
+Android/Compose — checklists §BUG-A do
+`docs/DEVICE_TEST_CHECKLIST_v0.10.0.md`.
+
 ## Mapa final PASS / FAIL / NÃO TESTADO
 
 | Item | Correcção | Teste JVM | Dispositivo |
@@ -197,6 +245,7 @@ trimado cai em [1_000, 3_000] item-local — não deslocado pelo trimStart).
 | (f) Base de tempo export | não alterada (correcta) | **PASS** (pin novo) | **NÃO TESTADO** (píxeis) |
 | (g) Pegas (freeze) + sync áudio | não alterada | **PASS** (suíte existente) | **NÃO TESTADO** |
 | (h) Rotação / sem áudio / preview clip | não confirmadas | **PASS** (análise + suíte) | **NÃO TESTADO** |
+| (BUG A) Miniaturas após geração assíncrona/undo | feita | **PASS** (RED→GREEN real, 5 falharam antes) | **NÃO TESTADO** |
 
-**Suíte:** 615 testes, 0 falhas (medido). Baseline v0.9.4 na mesma máquina:
-589 testes, 0 falhas.
+**Suíte:** 625 testes, 0 falhas (medido; §9 acrescentou 10). Baseline v0.9.4 na
+mesma máquina: 589 testes, 0 falhas; pré-BUG A nesta branch: 615, 0 falhas.

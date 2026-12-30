@@ -53,4 +53,18 @@ object ThumbFiles {
         }
         return removed
     }
+
+    /**
+     * v0.10.0 (BUG A): the timeline clip block's remember key for the
+     * thumbnail FILE list — identity + window + the thumbnail GENERATION
+     * revision. The revision is bumped every time an async generation
+     * lands (split halves, relink, restore regeneration), so the cached
+     * file list invalidates and the block re-reads the directory the
+     * moment the files are ready.
+     *
+     * Pure — pinned by ThumbInvalidationTest (revision sensitivity + the
+     * identity/window parts).
+     */
+    fun rememberKey(clip: Clip, thumbRevision: Int): Array<Any> =
+        arrayOf(clip.id, clip.trimStartMs, clip.trimEndMs, thumbRevision)
 }

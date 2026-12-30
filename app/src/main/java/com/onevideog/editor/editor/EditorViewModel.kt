@@ -36,6 +36,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -75,6 +76,15 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         val canUndo: Boolean = false,
         val canRedo: Boolean = false,
         val saving: Boolean = false,
+        /**
+         * v0.10.0 (BUG A): the thumbnail GENERATION revision. Bumped every
+         * time an async thumbnail generation lands (split halves, relink,
+         * undo/redo restore regeneration). The timeline keys its thumbnail
+         * caches on it ([ThumbFiles.rememberKey]) — without it the first
+         * composition after a split cached the second half's EMPTY file
+         * list forever (nothing invalidated when the files arrived).
+         */
+        val thumbRevision: Int = 0,
     )
 
     private val _ui = MutableStateFlow(UiState())
@@ -96,6 +106,41 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     private var history = UndoRedoManager<OvgProject?>(null)
     private var autosaveJob: Job? = null
     private val thumbnailCache = ThumbnailCache()
+
+    /**
+     * v0.10.0 (BUG A): bump the thumbnail generation revision and evict the
+     * decoded-bitmap cache (regeneration overwrites files IN PLACE — same
+     * path, new frames). The timeline's remember keys are revision-keyed,
+     * so every clip block re-reads its file list and re-decodes on the next
+     * recomposition. Called ONLY after a generation actually landed (IO).
+     */
+    private fun bumpThumbRevision() {
+        thumbnailCache.evictAll()
+        _ui.update { it.copy(thumbRevision = it.thumbRevision + 1) }
+    }
+
+    /**
+     * v0.10.0 (BUG A): the ONE async thumbnail-regeneration path. Generates
+     * [clips]' thumbnails off the main thread (best-effort per clip, same
+     * as import/relink) and BUMPS the revision when done — the split
+     * halves appear without any further interaction, and so does every
+     * restore-triggered regeneration.
+     */
+    private fun regenerateThumbsAsync(projectId: String, clips: List<Clip>, reason: String) {
+        if (clips.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val thumbsDir = repository.timelineThumbsDir(projectId)
+            for (clip in clips) {
+                runCatching { importer.generateThumbnails(clip, thumbsDir) }
+            }
+            bumpThumbRevision()
+            DiagnosticsLogger.i(
+                "timeline", reason, null,
+                "thumbnails regenerated (revision bumped)",
+                meta = listOf("clips" to clips.size.toString()),
+            )
+        }
+    }
 
     /** Authoritative duration for the current project (0 when none). */
     val durationMs: Long
@@ -319,7 +364,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 viewModelScope.launch(Dispatchers.IO) {
                     val fresh = currentProjectId()?.let { repository.load(it) }
                     fresh?.clips?.firstOrNull { it.id == clipId }?.let {
-                        importer.generateThumbnails(it, thumbsDir)
+                        // v0.10.0 (BUG A): through the shared regeneration
+                        // path — the revision bump makes the timeline
+                        // refresh with the new frames when they land.
+                        regenerateThumbsAsync(fresh.id, listOf(it), "RELINK_THUMBS")
                     }
                 }
                 clearMissing(clipId)
@@ -381,19 +429,13 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         // the first half's old files were sampled over the pre-split
         // window (stale tail). The sweep inside generateThumbnails removes
         // the stale files first; this is the same IO path relinkClip uses.
+        // v0.10.0 (BUG A): the regeneration now goes through
+        // [regenerateThumbsAsync], which BUMPS the thumbnail revision when
+        // it lands — the timeline's revision-keyed caches invalidate and
+        // both halves show their thumbnails the moment the files are ready.
         val pid = currentProjectId()
         if (pid != null) {
-            viewModelScope.launch(Dispatchers.IO) {
-                val thumbsDir = repository.timelineThumbsDir(pid)
-                for (half in result) {
-                    runCatching { importer.generateThumbnails(half, thumbsDir) }
-                }
-                DiagnosticsLogger.i(
-                    "timeline", "SPLIT_THUMBS", null,
-                    "thumbnails regenerated after split",
-                    meta = listOf("halves" to result.size.toString()),
-                )
-            }
+            regenerateThumbsAsync(pid, result, "SPLIT_THUMBS")
         }
     }
 
@@ -1889,7 +1931,15 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     // region undo / redo / persistence ----------------------------------------
 
     fun undo() {
+        // v0.10.0 (BUG A): the restore can bring back a clip whose
+        // on-disk thumbnails were regenerated for the OTHER state's
+        // window/source (undo of a split/trim/relink) — those must be
+        // regenerated, and the revision bump refreshes the timeline when
+        // the fresh files land. `before` is read INSIDE the gate so a
+        // concurrent commit can't slip between the read and the restore.
+        var before: OvgProject? = null
         val restored: OvgProject? = stateGate.withLock {
+            before = _ui.value.project
             val previous = history.undo()
             if (previous != null) {
                 _ui.value = _ui.value.copy(
@@ -1900,11 +1950,17 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             }
             previous
         }
-        if (restored != null) scheduleAutosave()
+        if (restored != null) {
+            scheduleAutosave()
+            regenerateStaleThumbs(before, restored)
+        }
     }
 
     fun redo() {
+        // v0.10.0 (BUG A): same restore-staleness contract as undo().
+        var before: OvgProject? = null
         val restored: OvgProject? = stateGate.withLock {
+            before = _ui.value.project
             val next = history.redo()
             if (next != null) {
                 _ui.value = _ui.value.copy(
@@ -1915,7 +1971,27 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             }
             next
         }
-        if (restored != null) scheduleAutosave()
+        if (restored != null) {
+            scheduleAutosave()
+            regenerateStaleThumbs(before, restored)
+        }
+    }
+
+    /**
+     * v0.10.0 (BUG A): regenerate the thumbnails the restore made stale
+     * ([ThumbInvalidation] — pure, JVM-tested) through the shared
+     * revision-bumping path.
+     */
+    private fun regenerateStaleThumbs(before: OvgProject?, restored: OvgProject) {
+        val staleIds = ThumbInvalidation.clipsNeedingRegeneration(before, restored)
+        if (staleIds.isEmpty()) return
+        val clips = restored.clips.filter { it.id in staleIds }
+        DiagnosticsLogger.i(
+            "timeline", "THUMB_INVALIDATE", null,
+            "restore left stale thumbnails — regenerating",
+            meta = listOf("clips" to staleIds.size.toString()),
+        )
+        regenerateThumbsAsync(restored.id, clips, "THUMB_RESTORE")
     }
 
     /**

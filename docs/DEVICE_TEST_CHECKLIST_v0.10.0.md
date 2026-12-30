@@ -104,9 +104,30 @@ clipe 1→2 e overlay de IMAGEM a atravessar clipe 2→3.
       `FlameEditor-v0.10.0-release.apk`.
 - [ ] Diagnóstico: relatório copiável menciona "Flame Editor".
 
+
+## 8. BUG A — miniaturas aparecem quando ficam prontas (e após undo/redo)
+
+Projecto: 1 clipe longo (ex.: 30 s), dividir no meio; aguardar 1–2 s sem
+tocar em nada.
+
+- [ ] **Split:** AMBAS as metades mostram miniaturas sem qualquer
+      interacção extra (aparecem sozinhas quando a geração termina).
+- [ ] A 1.ª metade mostra APENAS frames da sua janela (sem cauda do
+      clip original — contrato do sweep).
+- [ ] **Undo:** o clip restaurado volta a mostrar miniaturas da janela
+      COMPLETA (frames do clip original, não da 1.ª metade).
+- [ ] **Redo:** as duas metades voltam com miniaturas correctas.
+- [ ] **Trim + undo:** após aparar e desfazer, as miniaturas voltam à
+      janela original (regeneradas, não deformadas).
+- [ ] **Relink** (clip em falta → re-associar): a timeline refresca com os
+      frames da NOVA fonte sem recarregar o ecrã.
+- [ ] Split durante reprodução: as miniaturas aparecem igualmente
+      (a revisão de geração não congela o playhead).
+
 ---
 
-**Suíte JVM:** 615 testes, 0 falhas (589 base + 26 novos:
+**Suíte JVM:** 625 testes, 0 falhas (589 base + 36 novos:
 SplitSpeedRampTest 6, TimelineClipsRampTest 4, TrimPegRampTest 4,
-ExportOverlayTimeBaseTest 4, ThumbFilesSweepTest 5, ProjectStateGateTest 3).
+ExportOverlayTimeBaseTest 4, ThumbFilesSweepTest 5, ProjectStateGateTest 3,
+ThumbInvalidationTest 10).
 Ver `docs/AUDIT_v0.10.0.md` para o mapa completo PASS / FAIL / NÃO TESTADO.

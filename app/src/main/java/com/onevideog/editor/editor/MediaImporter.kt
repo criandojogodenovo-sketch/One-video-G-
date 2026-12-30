@@ -262,6 +262,16 @@ class ThumbnailCache(maxBytes: Int = 6 * 1024 * 1024) {
     fun put(path: String, bitmap: Bitmap) {
         cache.put(path, bitmap)
     }
+
+    /**
+     * v0.10.0 (BUG A): regeneration OVERWRITES files in place (same
+     * `${id}_i.jpg` paths, new frames), so the decoded bitmaps under those
+     * paths are stale. Evicted when the generation revision bumps — the
+     * next read decodes the fresh files.
+     */
+    fun evictAll() {
+        cache.evictAll()
+    }
 }
 
 

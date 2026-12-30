@@ -58,6 +58,7 @@ import com.onevideog.editor.R
 import com.onevideog.editor.data.Clip
 import com.onevideog.editor.editor.EditorViewModel
 import com.onevideog.editor.editor.SpeedRampPlanner
+import com.onevideog.editor.editor.ThumbFiles
 import com.onevideog.editor.editor.TimelineLogic
 import com.onevideog.editor.editor.TimelineScale
 import com.onevideog.editor.ui.home.formatDuration
@@ -206,6 +207,7 @@ fun TimelineStrip(
                             missing = clip.id in state.missingClipIds,
                             scale = scale,
                             projectId = project.id,
+                            thumbRevision = state.thumbRevision,
                             viewModel = viewModel,
                             onClick = {
                                 // v0.5.1: unified exclusive selection.
@@ -499,6 +501,7 @@ private fun ClipBlock(
     missing: Boolean,
     scale: TimelineScale,
     projectId: String,
+    thumbRevision: Int,
     viewModel: EditorViewModel,
     onClick: () -> Unit,
 ) {
@@ -582,7 +585,13 @@ private fun ClipBlock(
                 .clickable(onClick = onClick)
                 .padding(3.dp),
         ) {
-            val thumbFiles = remember(clip.id, clip.trimEndMs, clip.trimStartMs) {
+            // v0.10.0 (BUG A): the key is id + window + the thumbnail
+            // GENERATION revision ([ThumbFiles.rememberKey], pinned by
+            // ThumbInvalidationTest). Split halves get their files written
+            // asynchronously AFTER this composition cached an empty/stale
+            // list — the revision bump when generation lands is what makes
+            // this remember recompute and re-read the directory.
+            val thumbFiles = remember(*ThumbFiles.rememberKey(clip, thumbRevision)) {
                 viewModel.thumbFilesForClip(clip, projectId)
             }
             if (thumbFiles.isEmpty()) {
@@ -602,7 +611,11 @@ private fun ClipBlock(
             } else {
                 LazyRow(modifier = Modifier.height(48.dp)) {
                     itemsIndexed(thumbFiles) { _, file ->
-                        ThumbImage(path = file.absolutePath, viewModel = viewModel)
+                        ThumbImage(
+                            path = file.absolutePath,
+                            thumbRevision = thumbRevision,
+                            viewModel = viewModel,
+                        )
                     }
                 }
             }
@@ -733,9 +746,12 @@ private fun ClipBlock(
 }
 
 @Composable
-private fun ThumbImage(path: String, viewModel: EditorViewModel) {
-    var bitmap by remember(path) { mutableStateOf<ImageBitmap?>(null) }
-    androidx.compose.runtime.LaunchedEffect(path) {
+private fun ThumbImage(path: String, thumbRevision: Int, viewModel: EditorViewModel) {
+    // v0.10.0 (BUG A): the revision is part of BOTH keys — regeneration
+    // overwrites the file IN PLACE (same path, new frames), so the state
+    // and the effect must re-run to decode the new content.
+    var bitmap by remember(path, thumbRevision) { mutableStateOf<ImageBitmap?>(null) }
+    androidx.compose.runtime.LaunchedEffect(path, thumbRevision) {
         bitmap = withContext(Dispatchers.IO) {
             viewModel.loadThumbnail(path)?.asImageBitmap()
         }
