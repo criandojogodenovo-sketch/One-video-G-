@@ -15,7 +15,8 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "0.10.0"
+  # v0.10.1 (PARTE 4): matches versionName/versionCode 31 in app/build.gradle.kts.
+  APP_VERSION: "0.10.1"
 
 jobs:
   release:
