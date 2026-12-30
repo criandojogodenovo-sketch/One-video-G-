@@ -20,6 +20,10 @@ afrouxado; a suíte cresceu 589 → **615** (0 falhas). Único teste actualizado
 | f | Base de tempo do export (texto/imagem no 2.º/3.º clipe, ±velocidade) | **VERIFICADO CORRECTO — sem alteração** | ver §6 |
 | g | Pegas de corte (congelar preview) e sync de áudio | **VERIFICADO — arquitectura correcta** | ver §7 |
 | h | Outros erros procurados (threads, rotação de overlay, trilha em clipes sem áudio) | **NÃO CONFIRMADOS (com justificação)** | ver §8 |
+| B | LOOP AUDIO_SYNC durante rebuild do preview (12 re-seeks/4 s) | **CONFIRMADO → CORRIGIDO** | ver §10 |
+| A2 | NPE no OPEN com efeito guardado (pvw-d3c53b2f) | **CORRIGIDO (gate) — NÃO TESTADO JVM** | ver §10 |
+| C | "Detaching surface timed out" ao sair (pvw-4d8cd7f1) | **CORRIGIDO (ordem) — NÃO TESTADO JVM** | ver §10 |
+| D | OpRegistry marca vid/aud como image-import | **CORRIGIDO** | ver §10 |
 
 ---
 
@@ -233,6 +237,80 @@ aterrar; agendamento pós-restauração) e a recomposição da timeline são
 Android/Compose — checklists §BUG-A do
 `docs/DEVICE_TEST_CHECKLIST_v0.10.0.md`.
 
+## §10 (pós-rc.1 — sinal do proprietário) — ciclo de vida do rebuild do preview: 3 erros no dispositivo + 1 cosmético
+
+**Sinal do proprietário registado (risco aceite):** «avançar até ao redesign
+sem esperas intermédias (F1 risco aceite)» — aprovado pela Proposta 1 como
+ícone; as confirmações intermédias ficam suspensas até F3. Risco registado
+de boa-fé nesta secção.
+
+**Export com rampas: PASS no dispositivo** — o log do proprietário prova
+export com rampas DONE (`exp-af181dbf`), registado aqui como PASS (o split/§8
+e o export-com-áudio continuam **NÃO TESTADO** em dispositivo; ver rc.2).
+
+### (B) LOOP AUDIO_SYNC durante rebuild — CORRIGIDO (RED→GREEN)
+
+**Reprodução do proprietário:** tocar com faixa de áudio → aplicar Desfoque
+(ou editar curvas/câmara) → vídeo BUFFERING com alvo congelado → 12
+re-seeks/4 s (targetMs=2403 fixo); re-seek documentado a drift=122 ms
+(< 150 ms) pelo caminho do rebuild.
+
+**Causa raiz:** `AudioPreviewSync.decide` não sabia NADA do estado do vídeo
+— com o playhead congelado e o áudio a correr, o corrector perseguia o
+alvo congelado em loop (e o caminho rebuild ultrapassa o limiar de 150 ms,
+dai o re-seek a 122 ms documentado).
+
+**Correcção:** gate `videoReady` em `AudioPreviewSync.decide` (puro, relógio
+injectado, parâmetro por defeito `true` — os callers pré-v0.10 mantêm o
+contrato): durante rebuild/vídeo não-READY o áudio **PAUSA** (sem re-seeks,
+sem rebuild de janela, sem spam AUDIO_SYNC) e retoma sincronizado na
+primeira decisão READY. `AudioPreviewController.sync` e o loop do
+`PreviewStage` passam o estado real do player (READY; projectos sem clips =
+sempre ready).
+
+**Teste (RED→GREEN):** `AudioPreviewSyncRebuildGateTest` (7 testes).
+RED real medido: **7 corridos, 5 FALHADOS** — ver
+`docs/evidence/bug-b-red.log`. GREEN: 7/7 — ver
+`docs/evidence/bug-b-green.log`; suíte completa **637 testes, 0 falhas**
+— ver `docs/evidence/bug-b-full-suite.log`. O limiar foi verificado: o
+re-seek sub-limiar (122 ms via rebuild) fica suprimido durante o hold.
+Nenhum teste existente foi alterado (a suíte cresceu 625 → 637).
+
+### (A2) NPE no OPEN com efeito guardado — CORRIGIDO, NÃO TESTADO em JVM (rc.2)
+
+**Reprodução do proprietário:** projecto com Desfoque → sair → reabrir →
+`ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED` (NPE, op=pvw-d3c53b2f).
+
+**Correcção:** o PRIMEIRO attach da lista de efeitos guardada agora espera
+pela superfície do player (gate bornado 2,5 s — evento
+`PREVIEW_SURFACE_GATE`) e o primeiro prepare espera o latch do attach
+aplicado (`PREVIEW_FIRST_LOAD_LATCH`, bornado 5 s) — o contrato Media3
+(`setVideoEffects` antes do primeiro `prepare`) deixa de correr contra uma
+pipeline sem superfície. A arquitectura signature→rebuild NÃO foi alterada
+(limite do Media3, fora de fase). Android-only — **NÃO TESTADO em JVM**,
+verificado no dispositivo em rc.2 (checklist §9).
+
+### (C) TIMEOUT ao sair — teardown ordenado, NÃO TESTADO em JVM (rc.2)
+
+**Reprodução do proprietário:** editar câmara/curvas → sair do editor →
+"Detaching surface timed out" (op=pvw-4d8cd7f1).
+
+**Correcção:** ordem do teardown no `PreviewStage.onDispose` —
+parar/libertar o player (`clearVideoSurface` + `stop` + `release`) ANTES da
+destruição da superfície na navegação, e o `PlayerView` desassocia-se
+(`onRelease`). A pipeline de export e a matemática de paridade NÃO foram
+tocadas. Android-only — **NÃO TESTADO em JVM**, verificado em rc.2 (checklist §9).
+
+### (D) Cosmético: kind do OpRegistry — CORRIGIDO
+
+**Relato:** o OpRegistry marcava VIDEO_IMPORT/AUDIO_IMPORT como
+kind=image-import.
+
+**Correcção:** `OpRegistry.kindFor(subsystem, opId)` — UMA definição
+partilhada pelo logger vivo e pelo replay de restart (vid-/aud-/img-
+discriminam pelo prefixo do op id). **Teste:** `OpRegistryKindTest`
+(5 testes, GREEN directo — mapeamento novo).
+
 ## Mapa final PASS / FAIL / NÃO TESTADO
 
 | Item | Correcção | Teste JVM | Dispositivo |
@@ -246,6 +324,12 @@ Android/Compose — checklists §BUG-A do
 | (g) Pegas (freeze) + sync áudio | não alterada | **PASS** (suíte existente) | **NÃO TESTADO** |
 | (h) Rotação / sem áudio / preview clip | não confirmadas | **PASS** (análise + suíte) | **NÃO TESTADO** |
 | (BUG A) Miniaturas após geração assíncrona/undo | feita | **PASS** (RED→GREEN real, 5 falharam antes) | **NÃO TESTADO** |
+| (B) Loop áudio durante rebuild (12 re-seeks/4 s) | feita | **PASS** (RED→GREEN real, 5 falharam antes) | **NÃO TESTADO** (rc.2) |
+| (A2) NPE no OPEN com efeito guardado | feita | **NÃO TESTADO** (Android-only; gates bornados) | **NÃO TESTADO** (rc.2) |
+| (C) "Detaching surface timed out" ao sair | feita | **NÃO TESTADO** (Android-only) | **NÃO TESTADO** (rc.2) |
+| (D) kind vid/aud no OpRegistry | feita | **PASS** (5 testes novos) | n/a (diagnóstico) |
+| Export com rampas (rampa DONE no log) | — | **PASS** (suíte) | **PASS** (log proprietário, exp-af181dbf) |
 
-**Suíte:** 625 testes, 0 falhas (medido; §9 acrescentou 10). Baseline v0.9.4 na
-mesma máquina: 589 testes, 0 falhas; pré-BUG A nesta branch: 615, 0 falhas.
+**Suíte:** 637 testes, 0 falhas (medido; §10 acrescentou 12: gate 7 + kind 5).
+Baseline v0.9.4 na mesma máquina: 589 testes, 0 falhas; pré-BUG A nesta
+branch: 615, 0 falhas; pré-§10: 625, 0 falhas.

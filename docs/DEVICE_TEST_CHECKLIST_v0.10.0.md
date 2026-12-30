@@ -126,8 +126,54 @@ tocar em nada.
 
 ---
 
-**Suíte JVM:** 625 testes, 0 falhas (589 base + 36 novos:
-SplitSpeedRampTest 6, TimelineClipsRampTest 4, TrimPegRampTest 4,
-ExportOverlayTimeBaseTest 4, ThumbFilesSweepTest 5, ProjectStateGateTest 3,
-ThumbInvalidationTest 10).
-Ver `docs/AUDIT_v0.10.0.md` para o mapa completo PASS / FAIL / NÃO TESTADO.
+## 9. rc.2 — ciclo de vida do rebuild do preview (AUDIT §10: BUG A2/B/C do relato do proprietário)
+
+Projecto base: 1 clipe + 1 faixa de áudio + Desfoque aplicado (reprodução
+exacta do proprietário). Instalar o APK rc.2.
+
+### 9a. BUG A2 — NPE no OPEN com efeito guardado (op=pvw-d3c53b2f)
+
+- [ ] Projecto com Desfoque → SAIR do editor → REABRIR: o vídeo abre SEM
+      diálogo de erro (antes: ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED).
+- [ ] Diagnóstico: `PREVIEW_SURFACE_GATE` + `PREVIEW_FIRST_LOAD_LATCH`
+      aparecem no log (o attach esperou pela superfície).
+- [ ] Sem áudio/faixa: abrir projecto só com vídeo + efeito também abre
+      limpo.
+
+### 9b. BUG B — LOOP AUDIO_SYNC durante rebuild (12 re-seeks/4 s)
+
+- [ ] Tocar com faixa de áudio → aplicar Desfoque (ou editar curvas/câmara):
+      o áudio PAUSA durante o rebuild (vídeo BUFFERING) e RETOMA
+      sincronizado quando o vídeo fica READY.
+- [ ] Diagnóstico: durante o rebuild NÃO há rajada de AUDIO_SYNC
+      (antes: 12 re-seeks/4 s, targetMs=2403 fixo; re-seek a 122 ms
+      documentado).
+- [ ] Repetir com edição de curvas/câmara (cada uma sozinha) — mesmo
+      comportamento.
+- [ ] Sem vídeo (projecto só de áudio/overlays): o áudio toca sem pausas
+      espúrias (gate sempre ready).
+
+### 9c. BUG C — "Detaching surface timed out" ao sair (op=pvw-4d8cd7f1)
+
+- [ ] Editar câmara/curvas → SAIR do editor: a saída é limpa (sem
+      bloqueio de ~10 s nem "Detaching surface timed out" no log).
+- [ ] Diagnóstico: nenhum PLAYER_RELEASE com timeout na sessão.
+
+### 9d. BUG D — kind vid/aud no OpRegistry (cosmético)
+
+- [ ] Diagnóstico: importar vídeo/áudio → o relatório mostra
+      `kind=video-import` / `kind=audio-import` (antes image-import).
+
+### 9e. Não-regressões do rebuild
+
+- [ ] Editar Desfoque/curvas/câmara em PLAY: o preview rebuilda como
+      antes (um commit, um rebuild) e a reprodução retoma correcta.
+- [ ] Export com rampas após estas edições: DONE (paridade intacta).
+- [ ] Split/§8 e export-com-áudio continuam **NÃO TESTADO** — cobrir no
+      rc.2 se possível (checklists §1–§8).
+
+---
+
+**Suíte JVM:** 637 testes, 0 falhas (589 base + 48 novos: audit v0.10.0 36 +
+BUG A 10 + §10 12: gate 7 + kind 5). Ver `docs/AUDIT_v0.10.0.md` §10 para
+o mapa completo PASS / FAIL / NÃO TESTADO.
