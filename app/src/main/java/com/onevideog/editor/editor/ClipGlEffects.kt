@@ -166,7 +166,19 @@ internal class BlurShaderProgram(
         val identity = GlUtil.create4x4IdentityMatrix()
         glProgram.setFloatsUniform("uTransformationMatrix", identity)
         glProgram.setFloatsUniform("uTexTransformationMatrix", identity)
-        glProgram.setFloatsUniform("u_Weights", weights)
+        // v0.10.1 (PARTE 1): the 7-tap kernel as 7 SCALAR uniforms — NOT the
+        // old setFloatsUniform("u_Weights", float[7]). Media3 1.4.1's GlProgram
+        // keys active uniforms by the name glGetActiveUniform reports, and for
+        // `uniform float u_Weights[7]` that active name is "u_Weights[0]", so
+        // the old call hit checkNotNull(uniformByName.get("u_Weights")) → NPE
+        // on the GL thread → ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED
+        // (op=pvw-d3c53b2f / pvw-516f3f89, realme RMX3624 / Mali-G57). Just
+        // renaming to "u_Weights[0]" is not enough either: Uniform.bind calls
+        // glUniform1fv(location, count=1, …), which uploads element 0 only.
+        // Each tap is its own float uniform, bound by its own scalar call.
+        for (i in 0 until ClipEffectMath.TAPS) {
+            glProgram.setFloatUniform("u_Weight$i", weights[i])
+        }
     }
 
     override fun setInputListener(inputListener: GlShaderProgram.InputListener) {

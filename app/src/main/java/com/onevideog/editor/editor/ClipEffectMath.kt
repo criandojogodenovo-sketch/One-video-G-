@@ -97,22 +97,44 @@ object ClipEffectMath {
         width, height, sigma, horizontal = false,
     )
 
-    /** Separable blur fragment shader — ONE pass; the glue installs it twice. */
+    /**
+     * Separable blur fragment shader — ONE pass; the glue installs it twice.
+     *
+     * v0.10.1 (PARTE 1, realme RMX3624 / Mali-G57 / Android 13): the kernel is
+     * 7 SCALAR uniforms (`u_Weight0`..`u_Weight6`), NOT a `uniform float
+     * u_Weights[7]` array. Media3 1.4.1's GlProgram keys active uniforms by
+     * the name `glGetActiveUniform` reports, and for an array that active name
+     * is `u_Weights[0]` — so `setFloatsUniform("u_Weights", …)` failed
+     * `checkNotNull(uniformByName.get("u_Weights"))` with an NPE on the GL
+     * thread (ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED; op=pvw-d3c53b2f and
+     * pvw-516f3f89). Renaming to `u_Weights[0]` does NOT fix it either:
+     * `Uniform.bind` for GL_FLOAT calls `glUniform1fv(location, count=1, …)`,
+     * uploading element 0 only. The loop is also unrolled — no dynamic
+     * indexing, which GLES2 fragment shaders do not guarantee.
+     */
     fun blurFragmentShaderCode(): String = """
 #version 100
 precision mediump float;
 uniform sampler2D uTexSampler;
 varying vec2 vTexSamplingCoord;
 uniform vec2 u_TexelStep;
-uniform float u_Weights[7];
+uniform float u_Weight0;
+uniform float u_Weight1;
+uniform float u_Weight2;
+uniform float u_Weight3;
+uniform float u_Weight4;
+uniform float u_Weight5;
+uniform float u_Weight6;
 
 void main() {
-  vec3 acc = vec3(0.0);
-  for (int i = 0; i < 7; i++) {
-    int d = i - 3;
-    vec2 uv = vTexSamplingCoord + u_TexelStep * float(d);
-    acc += texture2D(uTexSampler, uv).rgb * u_Weights[i];
-  }
+  vec3 acc =
+      texture2D(uTexSampler, vTexSamplingCoord - u_TexelStep * 3.0).rgb * u_Weight0
+    + texture2D(uTexSampler, vTexSamplingCoord - u_TexelStep * 2.0).rgb * u_Weight1
+    + texture2D(uTexSampler, vTexSamplingCoord - u_TexelStep * 1.0).rgb * u_Weight2
+    + texture2D(uTexSampler, vTexSamplingCoord).rgb * u_Weight3
+    + texture2D(uTexSampler, vTexSamplingCoord + u_TexelStep * 1.0).rgb * u_Weight4
+    + texture2D(uTexSampler, vTexSamplingCoord + u_TexelStep * 2.0).rgb * u_Weight5
+    + texture2D(uTexSampler, vTexSamplingCoord + u_TexelStep * 3.0).rgb * u_Weight6;
   gl_FragColor = vec4(acc, 1.0);
 }
 """.trim()
