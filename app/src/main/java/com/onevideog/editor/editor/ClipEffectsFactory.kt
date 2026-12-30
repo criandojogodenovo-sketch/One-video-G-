@@ -104,6 +104,12 @@ object ClipEffectsFactory {
          */
         outputWidthPx: Int = 0,
         outputHeightPx: Int = 0,
+        /**
+         * v0.10.1 (PARTE 2): PREVIEW-only effect families suspended on this
+         * device (see PreviewEffectSuspension). Empty for the export — the
+         * project keeps every effect.
+         */
+        previewSuspension: Set<PreviewEffectFamily> = emptySet(),
     ): List<Effect> = effectsForSegment(
         context = context,
         project = project,
@@ -115,6 +121,7 @@ object ClipEffectsFactory {
         segmentOutputEndMs = SpeedRampPlanner.outputDurationMs(clip),
         outputWidthPx = outputWidthPx,
         outputHeightPx = outputHeightPx,
+        previewSuspension = previewSuspension,
     )
 
     /**
@@ -137,6 +144,7 @@ object ClipEffectsFactory {
         segmentOutputEndMs: Long,
         outputWidthPx: Int = 0,
         outputHeightPx: Int = 0,
+        previewSuspension: Set<PreviewEffectFamily> = emptySet(),
     ): List<Effect> {
         val startedAt = SystemClock.elapsedRealtime()
         val effects = mutableListOf<Effect>()
@@ -153,7 +161,10 @@ object ClipEffectsFactory {
         // family runs in the preview (setVideoEffects) and the export
         // (EditedMediaItem effects) — parity by construction. Identity
         // cameras add NOTHING (zero cost, pre-v0.9.0 behaviour exactly).
-        if (!CameraMath.isIdentity(project.camera)) {
+        // v0.10.1 (PARTE 2): CAMERA suspended in preview → dropped here only.
+        if (!CameraMath.isIdentity(project.camera) &&
+            PreviewEffectFamily.CAMERA !in previewSuspension
+        ) {
             effects.add(
                 CameraTransformEffect(
                     camera = project.camera,
@@ -162,7 +173,8 @@ object ClipEffectsFactory {
             )
         }
         // 3) basic colour (PIPELINE_ORDER[2]).
-        if (!clip.color.isDefault) {
+        // v0.10.1 (PARTE 2): COLOR suspended in preview → dropped here only.
+        if (!clip.color.isDefault && PreviewEffectFamily.COLOR !in previewSuspension) {
             effects.add(
                 ColorAdjustmentEffect(clip.color.brightness, clip.color.contrast, clip.color.saturation),
             )
@@ -172,21 +184,35 @@ object ClipEffectsFactory {
         // preview and export: the shader and the four LUT textures are
         // identical in both paths (preview/export parity by construction).
         // curves == null / all-identity builds NOTHING (no GPU cost).
-        effects.addAll(ColorCurvesEffects.effectsFor(clip.curves))
+        // v0.10.1 (PARTE 2): CURVES suspended in preview → dropped here only.
+        effects.addAll(
+            if (PreviewEffectFamily.CURVES in previewSuspension) {
+                emptyList()
+            } else {
+                ColorCurvesEffects.effectsFor(clip.curves)
+            },
+        )
         // 5) v0.6.0 (Fase I, I5): per-clip 2D effects AFTER speed/colour/curves
         // and BEFORE overlays — the user's ordering contract for the pipeline.
         // Same call for preview and export: the shaders are identical in
         // both paths (preview/export parity by construction).
-        effects.addAll(ClipGlEffects.effectsFor(clip.effects))
+        // v0.10.1 (PARTE 2): per-kind suspension (BLUR/VIGNETTE/SHARPEN).
+        effects.addAll(ClipGlEffects.effectsFor(clip.effects, previewSuspension))
         // 6) v0.6.0 (Fase H): transition windows on THIS clip — the out window
         // on the tail (previous clip) and the in window on the head (next
         // clip). Same list, same shaders, both pipelines (Media3 1.4.1 has
         // no Transition API — see TransitionEffects docs). v0.7.0: windows
         // are rebased into the segment timebase for ramped clips (K3).
+        // v0.10.1 (PARTE 2): TRANSITION suspended in preview → dropped here
+        // only.
         effects.addAll(
-            TransitionEffects.effectsForClipSegment(
-                project, clip, segmentOutputStartMs, segmentOutputEndMs,
-            ),
+            if (PreviewEffectFamily.TRANSITION in previewSuspension) {
+                emptyList()
+            } else {
+                TransitionEffects.effectsForClipSegment(
+                    project, clip, segmentOutputStartMs, segmentOutputEndMs,
+                )
+            },
         )
         // 7) v0.3.1: preview overlays are rendered by the Compose layer, so the
         // preview GL list must NOT contain the OverlayEffect (a second draw

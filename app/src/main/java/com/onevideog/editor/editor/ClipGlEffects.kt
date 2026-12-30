@@ -59,22 +59,32 @@ object ClipGlEffects {
      * produces NO effect instance (identity — no GPU cost). BLUR produces
      * exactly ONE effect (the two separable passes live inside its shader
      * program — see the class docs).
+     *
+     * v0.10.1 (PARTE 2): [previewSuspension] drops the kinds suspended from
+     * the PREVIEW only (the export calls this without it — the project keeps
+     * every effect).
      */
-    fun effectsFor(effects: List<ClipEffect>): List<Effect> {
+    fun effectsFor(
+        effects: List<ClipEffect>,
+        previewSuspension: Set<PreviewEffectFamily> = emptySet(),
+    ): List<Effect> {
         if (effects.isEmpty()) return emptyList()
         val out = mutableListOf<Effect>()
         for (clipEffect in effects.take(ClipEffectsFactory.MAX_EFFECTS_PER_CLIP)) {
             when (clipEffect.kind) {
                 EffectKind.BLUR -> {
+                    if (PreviewEffectFamily.BLUR in previewSuspension) continue
                     val sigma = ClipEffectMath.blurSigma(clipEffect.intensity)
                     if (sigma > 0f) {
                         out += GaussianBlurEffect(sigma)
                     }
                 }
                 EffectKind.VIGNETTE -> {
+                    if (PreviewEffectFamily.VIGNETTE in previewSuspension) continue
                     if (clipEffect.intensity > 0f) out += VignetteEffect(clipEffect.intensity)
                 }
                 EffectKind.SHARPEN -> {
+                    if (PreviewEffectFamily.SHARPEN in previewSuspension) continue
                     if (clipEffect.intensity > 0f) out += SharpenEffect(clipEffect.intensity)
                 }
             }
