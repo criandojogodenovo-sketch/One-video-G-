@@ -30,19 +30,25 @@ actualizados fixavam o design antigo — justificação em cada ficheiro e no §
 | 6 | `d5089f6` | DESIGN_SPEC v2 «CARTAZ» + versionCode 32 | **FEITO (docs/aapt provado)** |
 | 7 | `95b1c6a` | Fixes da compilação local (RectangleShape, ícone KEYFRAMES, WCAG hairlines) | **FEITO (suíte 685/0)** |
 
-**CI:** run **#52980330476** (workflow «Android Release APK», `pull_request`,
-commit `95b1c6a`) — **completed/success**: `testReleaseUnitTest` verde,
-`assembleRelease` assinado com as secrets do repositório, `apksigner verify`
-**Verifies / v2 scheme true**. O passo «Publish to GitHub Release» ficou
-skipped por estar fora da main — SEM merge, como pedido.
+**CI (código, run #52980330476, commit `95b1c6a`)** e **CI (head final do
+PR, run #52981222782, commit `785e2d3`)** — ambas **completed/success** no
+workflow «Android Release APK» (`pull_request`): `testReleaseUnitTest`
+verde, `assembleRelease` assinado com as secrets do repositório,
+`apksigner verify` **Verifies / v2 scheme true**. O passo «Publish to
+GitHub Release» fica skipped fora da main — SEM merge, como pedido.
 
-**APK assinado (artefacto `FlameEditor-release-apk` da run):**
-`FlameEditor-v0.11.0-release.apk` — sha256
-`d072c7db7c956effa872f907b839664e1a1dfb34ea6a9e5bf60050be20b98354`
+**APK assinado ENTREGUE** (artefacto `FlameEditor-release-apk` da run
+#52981222782, commit `785e2d3`): `FlameEditor-v0.11.0-release.apk` —
+sha256
+`e4d40ad1364b3a57984132121cf0b6b9888a92170b790bdb66abffc4862db4df`
 (o `.sha256` do artefacto bate certo). Verificado NESTA execução depois de
 descarregado: `aapt` → versionCode **32**, versionName **0.11.0**, label
-«Flame Editor»; `apksigner` → **Verifies, v2 true**. Assinatura idêntica à da
-v0.10.1 (mesma keystore das secrets) → instala por cima como actualização.
+«Flame Editor»; `apksigner` → **Verifies, v2 true**, certificado
+`CN=One Video G, OU=Mobile, O=One Video G, L=Luanda, C=AO` — a MESMA
+keystore das secrets da v0.10.1 → instala por cima como actualização.
+(O artefacto da run do código `95b1c6a` tem sha256
+`d072c7db7c956effa872f907b839664e1a1dfb34ea6a9e5bf60050be20b98354` —
+mesmo código, builds não-reprodutíveis por timestamps.)
 Verificação local antes da CI: `assembleRelease` OK, APK não assinado com as
 mesmas propriedades (sha256
 `c97d51c4cb9a5d52ac07256eda6161fbe959ba93c17308993d4271f53cdf12e4`).
