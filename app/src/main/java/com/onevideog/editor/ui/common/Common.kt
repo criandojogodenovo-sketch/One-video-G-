@@ -3,24 +3,25 @@ package com.onevideog.editor.ui.common
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -44,24 +45,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.onevideog.editor.R
-import com.onevideog.editor.ui.theme.OnOrange
-import com.onevideog.editor.ui.theme.litEdge
+import com.onevideog.editor.ui.theme.PosterInk
+import com.onevideog.editor.ui.theme.PosterButton
 
 /**
- * v0.9.2 common UI — restyled for the glazed-orange/graphite identity.
- * Same contracts and behaviours as before; only looks and motion changed.
+ * Kit comum "cartaz" (v0.11.0): cantos rectos, contornos finos, sombras
+ * sólidas nos botões, listas por linhas. Contratos e comportamentos iguais
+ * aos anteriores — só o visual mudou.
  */
 
-/** Dialog content wrapper: entrance = scale + fade (220 ms, draw phase only). */
+/**
+ * Conteúdo de diálogo: entrada = escala + fade (220 ms, draw phase apenas).
+ * Cartaz: superfície com contorno 2dp e sombra sólida deslocada 6dp, sem
+ * desfoque.
+ */
 @Composable
 private fun AnimatedDialogContent(
     content: @Composable () -> Unit,
@@ -69,7 +74,7 @@ private fun AnimatedDialogContent(
     var appeared by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { appeared = true }
     val scale by animateFloatAsState(
-        targetValue = if (appeared) 1f else 0.90f,
+        targetValue = if (appeared) 1f else 0.94f,
         animationSpec = tween(220, easing = FastOutSlowInEasing),
         label = "dialogScale",
     )
@@ -78,20 +83,34 @@ private fun AnimatedDialogContent(
         animationSpec = tween(160, easing = FastOutSlowInEasing),
         label = "dialogAlpha",
     )
-    Surface(
-        modifier = Modifier.graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            this.alpha = alpha
-        },
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface,
+    Box(
+        modifier = Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                this.alpha = alpha
+            }
+            .drawBehind {
+                // Sombra sólida deslocada, SEM desfoque (cartaz).
+                val off = 6.dp.toPx()
+                drawRect(
+                    color = PosterInk,
+                    topLeft = Offset(off, off),
+                    size = size,
+                )
+            },
     ) {
-        content()
+        Surface(
+            shape = MaterialTheme.shapes.extraLarge, // recto via OvgShapes
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline),
+        ) {
+            content()
+        }
     }
 }
 
-/** Standard top bar — transparent over the deep-black canvas. */
+/** Barra de topo padrão — transparente sobre a vinheta do ecrã. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OvgTopBar(
@@ -103,11 +122,11 @@ fun OvgTopBar(
         title = {
             Text(
                 title,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.titleLarge,
             )
         },
         colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = Color.Transparent,
         ),
         navigationIcon = {
             if (onBack != null) {
@@ -123,7 +142,7 @@ fun OvgTopBar(
     )
 }
 
-/** Empty state used by the home list and the editor timeline. */
+/** Estado vazio usado pela lista inicial e pela timeline. */
 @Composable
 fun EmptyState(title: String, body: String, modifier: Modifier = Modifier) {
     Surface(modifier = modifier.fillMaxSize(), color = Color.Transparent) {
@@ -143,7 +162,7 @@ fun EmptyState(title: String, body: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Simple text-input dialog (used for new project / rename). */
+/** Diálogo de texto (novo projeto / renomear). */
 @Composable
 fun TextInputDialog(
     title: String,
@@ -163,9 +182,10 @@ fun TextInputDialog(
                     onValueChange = { value = it },
                     label = { Text(hint) },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = MaterialTheme.shapes.small, // recto
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -182,33 +202,20 @@ fun TextInputDialog(
                         Text(stringResource(R.string.cancel))
                     }
                     Spacer(Modifier.width(6.dp))
-                    GlazedDialogButton(onClick = { if (value.isNotBlank()) onConfirm(value.trim()) }, text = confirmLabel)
+                    PosterButton(
+                        onClick = { if (value.isNotBlank()) onConfirm(value.trim()) else onDismiss() },
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        shadowOffset = 3.dp,
+                    ) {
+                        Text(confirmLabel, style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
         }
     }
 }
 
-/** Small glazed-orange confirm action inside dialogs. */
-@Composable
-private fun GlazedDialogButton(onClick: () -> Unit, text: String) {
-    Button(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = OnOrange,
-        ),
-        elevation = ButtonDefaults.buttonElevation(
-            defaultElevation = 4.dp,
-            pressedElevation = 8.dp,
-        ),
-    ) {
-        Text(text, style = MaterialTheme.typography.labelLarge)
-    }
-}
-
-/** Simple confirm dialog (used for delete confirmation). */
+/** Diálogo de confirmação (apagar projeto). */
 @Composable
 fun ConfirmDialog(
     title: String,
@@ -238,15 +245,17 @@ fun ConfirmDialog(
                         Text(stringResource(R.string.cancel))
                     }
                     Spacer(Modifier.width(6.dp))
-                    Button(
+                    PosterButton(
                         onClick = onConfirm,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError,
-                        ),
+                        container = MaterialTheme.colorScheme.error,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        shadowOffset = 3.dp,
                     ) {
-                        Text(confirmLabel, style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            confirmLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onError,
+                        )
                     }
                 }
             }
@@ -254,36 +263,24 @@ fun ConfirmDialog(
     }
 }
 
-// ------------------------------------------------------ v0.9.3 shared kit
-// The one styled vocabulary for every screen: card section, radio row,
-// switch row, filter chip and alert dialog. All of them read the complete
-// orange/graphite colorScheme — no screen falls back to the Material 3
-// default (purple) look anymore.
+// ------------------------------------------------------ kit partilhado
 
-/** Graphite section card used by Settings/Export groups. */
+/** Secção em painel: contorno 1dp, cantos rectos, sem preenchimento. */
 @Composable
 fun OvgSectionCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(18.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    0.0f to MaterialTheme.colorScheme.surfaceVariant,
-                    1.0f to MaterialTheme.colorScheme.surface,
-                ),
-            )
-            .litEdge(shape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
             .padding(horizontal = 14.dp, vertical = 6.dp),
         content = content,
     )
 }
 
-/** Selection row with an orange radio — Settings' one list-row style. */
+/** Linha de selecção com rádio — listas por linhas, sem cartões. */
 @Composable
 fun OvgRadioRow(
     label: String,
@@ -295,7 +292,6 @@ fun OvgRadioRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onSelect)
             .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -318,7 +314,7 @@ fun OvgRadioRow(
     }
 }
 
-/** Toggle row with a Material 3 Switch — inherits the orange track colors. */
+/** Linha de toggle com Switch Material 3 (herda o laranja do esquema). */
 @Composable
 fun OvgSwitchRow(
     label: String,
@@ -330,7 +326,6 @@ fun OvgSwitchRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
             .clickable { onCheckedChange(!checked) }
             .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -353,7 +348,7 @@ fun OvgSwitchRow(
     }
 }
 
-/** The one FilterChip style — orange selection on graphite. */
+/** O único estilo de FilterChip — recto, contorno 1dp, selecção laranja. */
 @Composable
 fun OvgFilterChip(
     selected: Boolean,
@@ -367,10 +362,9 @@ fun OvgFilterChip(
 }
 
 /**
- * The one FilterChip style — composable-label overload with the standard
- * M3 argument shape, so screens/sheets switch to the themed chip through an
- * aliased import (`import com.onevideog.editor.ui.common.OvgFilterChip as
- * FilterChip`) without touching any call site.
+ * Sobrecarga com o formato standard do M3, para os ecrãs/folhas usarem o chip
+ * temático através de um import aliased (`import ...OvgFilterChip as
+ * FilterChip`) sem tocar nos call sites.
  */
 @Composable
 fun OvgFilterChip(
@@ -384,27 +378,28 @@ fun OvgFilterChip(
         selected = selected,
         onClick = onClick,
         label = label,
-        modifier = modifier,
+        // Toque mínimo 48dp (cartaz).
+        modifier = modifier.heightIn(min = 48.dp),
         enabled = enabled,
+        shape = MaterialTheme.shapes.small, // recto
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            containerColor = Color.Transparent,
+            labelColor = MaterialTheme.colorScheme.onSurface,
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
         ),
         border = FilterChipDefaults.filterChipBorder(
             enabled = enabled,
             selected = selected,
-            borderColor = MaterialTheme.colorScheme.outline,
+            borderColor = MaterialTheme.colorScheme.outlineVariant,
+            selectedBorderColor = MaterialTheme.colorScheme.outline,
+            borderWidth = 1.dp,
+            selectedBorderWidth = 2.dp,
         ),
     )
 }
 
-/**
- * The one alert-dialog style — graphite surface, glazed-orange confirm,
- * entrance scale+fade (the AnimatedDialogContent motion). Body and buttons
- * stay call-site owned.
- */
+/** O único estilo de alert-dialog — recto, confirmação em botão cartaz. */
 @Composable
 fun OvgAlertDialog(
     onDismissRequest: () -> Unit,
@@ -423,7 +418,7 @@ fun OvgAlertDialog(
         containerColor = MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        shape = RoundedCornerShape(22.dp),
+        shape = MaterialTheme.shapes.extraLarge, // recto
         title = { Text(title) },
         text = if (body != null) {
             { Text(body) }
@@ -431,22 +426,25 @@ fun OvgAlertDialog(
             null
         },
         confirmButton = {
-            Button(
+            PosterButton(
                 onClick = onConfirm,
-                shape = RoundedCornerShape(14.dp),
-                colors = if (destructiveConfirm) {
-                    ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    )
+                container = if (destructiveConfirm) {
+                    MaterialTheme.colorScheme.error
                 } else {
-                    ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    )
+                    MaterialTheme.colorScheme.primary
                 },
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                shadowOffset = 3.dp,
             ) {
-                Text(confirmLabel, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    confirmLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (destructiveConfirm) {
+                        MaterialTheme.colorScheme.onError
+                    } else {
+                        MaterialTheme.colorScheme.onPrimary
+                    },
+                )
             }
         },
         dismissButton = if (dismissLabel != null && onDismiss != null) {
