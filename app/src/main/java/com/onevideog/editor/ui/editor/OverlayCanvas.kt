@@ -573,54 +573,54 @@ internal fun OverlayLayer(
         contentHeight = contentH,
     )
 
-    // ---- OVERLAY_DRAW evidence (on set/transform change only) ----
+    // ---- OVERLAY_DRAW evidence (on set/content change only) ----
     // v0.9.3: the old gate also logged once per second for an UNCHANGED set
     // (a parked preview filled the report with ~90 KB of duplicate events).
     // v0.9.4 (BUG 3, device op=pvw-8c2a1a5d): the gate state now LIVES at
     // the op id ([OverlayDrawLogGates]) — a recreated composition slot can
     // no longer reset it and re-log the same state (the surviving ~1 Hz
-    // duplicate heartbeat) — and the signature covers EVERY logged field
-    // (id, seg, kind, box, transform, visibility AND content), so identical
-    // logged output and identical signature are the same thing. No timer.
+    // duplicate heartbeat) — and the signature covers EVERY logged field,
+    // so identical logged output and identical signature are the same
+    // thing. No timer.
+    // v0.11.1 (BUG 5 — «deixar de gravar OVERLAY_DRAW por fotograma»): the
+    // v0.9.4 signature included the PLAYHEAD-EVALUATED transform (x, y,
+    // scale, rotation, opacity, box) — an ANIMATED overlay re-evaluates
+    // every frame, so playback/scrub produced one OVERLAY_DRAW per frame
+    // (the very flood the gate was built to stop). The trigger signature is
+    // now the STATIC state — id + kind + CONTENT only
+    // ([OverlayDrawLogGate.recordSignature]; content still catches async
+    // image decodes and text/style edits). The LOGGED payload keeps the
+    // evaluated values captured at log time, so the parity evidence is
+    // unchanged; animation frames just no longer re-trigger the gate.
     val drawLogGate = remember { com.onevideog.editor.editor.OverlayDrawLogGates.gateFor(opId) }
-    LaunchedEffect(placements) {
+    fun contentMetaOf(p: PlacedOverlay): String = when (val r = p.render) {
+        is OverlayRender.TextBlock ->
+            "text block=${r.layout.blockW}x${r.layout.blockH}" +
+                " lines=${r.layout.lines.size}" +
+                " chars=${r.layout.charCount}"
+        is OverlayRender.ImageContent ->
+            "image bitmap=${r.bitmap.width}x${r.bitmap.height}"
+        is OverlayRender.BakedImage ->
+            // v0.9.0 (L1): styled overlay evidence — the baked bitmap
+            // px and the box factor the placement used.
+            "styled bitmap=${r.bitmap.width}x${r.bitmap.height}" +
+                " boxScale=${r.boxScale}"
+    }
+    // A STRING (compared by equals): the effect below only relaunches when
+    // the static/content state genuinely changes — never per frame.
+    val drawSig = placements.joinToString("|") { p ->
+        com.onevideog.editor.editor.OverlayDrawLogGates.recordSignature(
+            overlayId = p.parentId ?: p.overlay.id,
+            kind = p.overlay.kind.name,
+            contentMeta = contentMetaOf(p),
+        )
+    }
+    LaunchedEffect(drawSig) {
         // v0.5.9 (PONTO C): no draw evidence while the gate hides the layer.
         if (!overlaysVisible) return@LaunchedEffect
-        data class DrawRecord(val sigPart: String, val placed: PlacedOverlay, val content: String)
-        val records = placements.map { p ->
-            val contentMeta = when (val r = p.render) {
-                is OverlayRender.TextBlock ->
-                    "text block=${r.layout.blockW}x${r.layout.blockH}" +
-                        " lines=${r.layout.lines.size}" +
-                        " chars=${r.layout.charCount}"
-                is OverlayRender.ImageContent ->
-                    "image bitmap=${r.bitmap.width}x${r.bitmap.height}"
-                is OverlayRender.BakedImage ->
-                    // v0.9.0 (L1): styled overlay evidence — the baked bitmap
-                    // px and the box factor the placement used.
-                    "styled bitmap=${r.bitmap.width}x${r.bitmap.height}" +
-                        " boxScale=${r.boxScale}"
-            }
-            DrawRecord(
-                sigPart = "${p.parentId ?: p.overlay.id}:" +
-                    "${p.overlay.kind.name}:" +
-                    "${p.widthPx.roundToInt()}x${p.heightPx.roundToInt()}" +
-                    ":${p.transform.x}," +
-                    "${p.transform.y}," +
-                    "${p.transform.scale}," +
-                    "${p.transform.rotationDeg}," +
-                    "${p.transform.opacity}," +
-                    "${p.overlay.visible}" +
-                    ":$contentMeta",
-                placed = p,
-                content = contentMeta,
-            )
-        }
-        val sig = records.joinToString("|") { it.sigPart }
-        if (!drawLogGate.shouldLog(sig)) return@LaunchedEffect
-        drawLogGate.log(sig)
-        for (rec in records) {
-            val p = rec.placed
+        if (!drawLogGate.shouldLog(drawSig)) return@LaunchedEffect
+        drawLogGate.log(drawSig)
+        for (p in placements) {
             DiagnosticsLogger.d(
                 "preview", ImageImportStages.OVERLAY_DRAW, opId,
                 "overlay rendered by compose layer",
@@ -640,7 +640,7 @@ internal fun OverlayLayer(
                     add("opacity" to p.transform.opacity.toString())
                     add("visible" to p.overlay.visible.toString())
                     add("boxPx" to "${p.widthPx.roundToInt()}x${p.heightPx.roundToInt()}")
-                    add("content" to rec.content)
+                    add("content" to contentMetaOf(p))
                 },
             )
         }

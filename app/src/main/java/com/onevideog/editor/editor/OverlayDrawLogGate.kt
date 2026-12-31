@@ -51,4 +51,18 @@ object OverlayDrawLogGates {
         }
         return fresh
     }
+
+    /**
+     * v0.11.1 (BUG 5 — «deixar de gravar OVERLAY_DRAW por fotograma»): the
+     * one-record TRIGGER signature — id + kind + CONTENT only. The
+     * playhead-EVALUATED values (x, y, scale, rotation, opacity, box px)
+     * are deliberately NOT inputs: an animated overlay re-evaluates them
+     * EVERY FRAME, and the v0.9.4 signature that included them produced
+     * one OVERLAY_DRAW per frame during playback/scrub. Content stays (it
+     * catches async image decodes and text/style edits) — the logged
+     * payload still carries the evaluated values captured at log time.
+     * Pure — JVM-tested.
+     */
+    fun recordSignature(overlayId: String, kind: String, contentMeta: String): String =
+        "$overlayId:$kind:$contentMeta"
 }

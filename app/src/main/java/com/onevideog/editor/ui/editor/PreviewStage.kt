@@ -812,7 +812,7 @@ fun PreviewStage(viewModel: EditorViewModel) {
     //     (the Media3 contract). The rc.2 SURFACE GATE and FIRST-LOAD LATCH
     //     (BUG A gates) are REMOVED — no proven effect, and the root cause
     //     they aimed at was the PARTE 1 uniform NPE, now fixed at the source.
-    LaunchedEffect(effectsRevision, player) {
+    LaunchedEffect(effectsRevision, player, state.isScrubbing) {
         val clip = currentClip ?: return@LaunchedEffect
         if (lastAppliedRevision == effectsRevision) return@LaunchedEffect
         if (effectsRevision != latestSeenRevision) {
@@ -828,6 +828,14 @@ fun PreviewStage(viewModel: EditorViewModel) {
             )
             return@LaunchedEffect
         }
+        // v0.11.1 (BUG 5 — travagens no scrub): mid-scrub the playhead walks
+        // clips freely and effectsRevision changes at EVERY boundary —
+        // rebuilding the GL chain (setVideoEffects + re-prepare) per crossing
+        // stalled the whole editor. While the finger owns the playhead the
+        // rebuild is DEFERRED: the effect returns early and the key change on
+        // isScrubbing=false (endScrub) re-runs it ONCE for the final clip —
+        // the same single rebuild a tap-seek to another clip already paid.
+        if (state.isScrubbing) return@LaunchedEffect
         val sameClipRebuild = loadedClipId == clip.id
         if (sameClipRebuild) {
             delay(300)
@@ -934,12 +942,24 @@ fun PreviewStage(viewModel: EditorViewModel) {
         lastAppliedRevision = effectsRevision
     }
 
-    LaunchedEffect(currentClip?.id, viewModel.seekToken.collectAsState().value, player) {
+    LaunchedEffect(
+        currentClip?.id,
+        viewModel.seekToken.collectAsState().value,
+        player,
+        // v0.11.1 (BUG 5 — travagens no scrub): the playhead crossing a clip
+        // boundary mid-scrub changed currentClip?.id and this effect tore the
+        // decoder down (setMediaItem + prepare) per crossing. Keyed on
+        // isScrubbing too, it now returns early while the finger owns the
+        // playhead; endScrub() bumps the seek token and THIS effect runs
+        // ONCE for the final clip (loaded at its position, like any seek).
+        state.isScrubbing,
+    ) {
         if (currentClip == null) {
             player.stop()
             loadedClipId = null
             return@LaunchedEffect
         }
+        if (state.isScrubbing) return@LaunchedEffect
         // Stage K evidence (cold: once per seek/clip change): which overlays
         // are active at the playhead this seek lands on.
         DiagnosticsLogger.d(
