@@ -57,6 +57,32 @@ object OverlayBitmapRenderer {
     /** Inner wrap fraction applied to the block width (renderTextBlock). */
     const val WRAP_INNER_FRACTION = 0.98f
 
+    /**
+     * v0.11.1 (BUG 7 — «texto redimensionado junta-se numa linha»): the
+     * text size a new text overlay is created with (the reference size of
+     * the font-PROPORTIONAL wrap below).
+     */
+    const val DEFAULT_TEXT_SIZE_FRAC = 0.07f
+
+    /**
+     * v0.11.1 (BUG 7): the wrap basis is FONT-PROPORTIONAL — at the default
+     * size it is EXACTLY the legacy fixed basis (CANONICAL_W × WRAP_FRAC =
+     * 1728 px), and for any other size it scales with the font. Why: the
+     * wrap width decides the LINE STRUCTURE; with a fixed 1728 px basis a
+     * resize (the size slider) re-wraps the SAME text at the SAME pixel
+     * budget with a BIGGER/SMALLER font — shrinking made lines MERGE into
+     * one ("junta-se numa linha") and the block aspect jump, which also
+     * broke the slider's scale compensation (the text over-shrank).
+     * Proportional basis ⇒ the greedy word wrap is INVARIANT under font
+     * resize (measure_f2(s) = (f2/f1)·measure_f1(s) against a budget that
+     * scales by the same factor) — the block aspect stays constant and a
+     * resize scales the whole block uniformly, exactly like the corner
+     * handle. Preview and export share this by construction (both render
+     * through [textMetrics]/[renderTextBlock]).
+     */
+    fun wrapBasisPx(fontPx: Float): Float =
+        fontPx * (CANONICAL_W * WRAP_FRAC) / (CANONICAL_H * DEFAULT_TEXT_SIZE_FRAC)
+
     private const val IMAGE_MAX_DIM = 1024
 
     /**
@@ -244,7 +270,10 @@ object OverlayBitmapRenderer {
             padX = if (hasBg) bgPadPx * 0.9f else 2f,
             padY = if (hasBg) bgPadPx else 2f,
             lineSpacing = fontPx * LINE_SPACING_FACTOR,
-            wrapMaxWidth = (CANONICAL_W * WRAP_FRAC).toInt() * WRAP_INNER_FRACTION,
+            // v0.11.1 (BUG 7): font-proportional wrap basis — identical to
+            // the legacy fixed value at the default size, line-structure
+            // invariant under resize (see [wrapBasisPx]).
+            wrapMaxWidth = wrapBasisPx(fontPx) * WRAP_INNER_FRACTION,
             hasBg = hasBg,
         )
     }
@@ -290,11 +319,16 @@ object OverlayBitmapRenderer {
     fun textBitmap(overlay: OverlayItem): Bitmap {
         val key = contentKey(overlay)
         cache.get(key)?.let { return it }
+        val fontPx = (CANONICAL_H * overlay.sizeFrac.coerceIn(0.02f, 0.3f))
         val bitmap = renderTextBlock(
-            width = (CANONICAL_W * WRAP_FRAC).toInt(),
+            // v0.11.1 (BUG 7): the wrap reference is FONT-PROPORTIONAL so the
+            // block bitmap's line structure never re-wraps when the size
+            // changes (see [wrapBasisPx]); at the default size this is
+            // exactly the legacy fixed 1728 px basis.
+            width = wrapBasisPx(fontPx).toInt(),
             text = overlay.text,
             colorArgb = overlay.colorArgb,
-            fontPx = (CANONICAL_H * overlay.sizeFrac.coerceIn(0.02f, 0.3f)),
+            fontPx = fontPx,
             familyId = overlay.fontFamily,
             bold = overlay.bold,
             italic = overlay.italic,
