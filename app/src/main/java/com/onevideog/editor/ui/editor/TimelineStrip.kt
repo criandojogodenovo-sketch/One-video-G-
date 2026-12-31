@@ -7,7 +7,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -62,6 +62,7 @@ import com.onevideog.editor.editor.ThumbFiles
 import com.onevideog.editor.editor.ThumbStripMath
 import com.onevideog.editor.editor.TimelineLogic
 import com.onevideog.editor.editor.TimelineScale
+import com.onevideog.editor.editor.TimelineViewMath
 import com.onevideog.editor.ui.home.formatDuration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -70,20 +71,27 @@ import kotlin.math.roundToInt
 
 /**
  * Multi-track timeline: scrub ruler, video track (proportional thumbnails),
- * independent audio track rows and deterministic overlay lanes share one
- * horizontal scroll space and playhead.
+ * independent audio track rows and deterministic overlay lanes share ONE
+ * content space under a FIXED-CENTRE playhead.
  *
  * Geometry: ONE [TimelineScale] (density-aware, zoom-aware) drives every
  * width, offset, pointer mapping and the playhead — the v0.2.1 mix of dp
  * layout and px pointer math (taps scrubbing to the wrong time at phone
  * densities, blocks misaligned with the ruler) is fixed by construction.
  *
- * Gesture contract:
- *  - The ruler is the ONLY scrub target (tap + drag), through the ViewModel
- *    scrub protocol so player updates can never fight the finger.
- *  - Tapping a clip/bar selects it; bar body drags move; edge handles trim.
- *  - While playing, the viewport follows the playhead; while scrubbing the
- *    finger owns the viewport (no auto-scroll).
+ * v0.11.1 (BUG 4 — «arrastar na timeline (incluindo sobre os clips) deve
+ * mover o tempo e o preview, com o cursor fixo ao centro»): the horizontal
+ * scroll is GONE; the content is always PANNED so the playhead sits at the
+ * CENTRE of the viewport ([TimelineViewMath.contentPanPx]) and the playhead
+ * line is drawn ONCE at the centre. A drag ANYWHERE over the timeline
+ * (ruler, clips, empty space — anything that isn't already consuming the
+ * gesture: trim pegs, bar bodies, edge handles, keyframe dots) pans the
+ * tape under the fixed cursor through the ViewModel scrub protocol; the
+ * tape follows the finger, the time moves the opposite way, the preview
+ * follows via [EditorViewModel.endScrub]'s single seek. Taps are unchanged:
+ * ruler tap seeks absolutely, clip/bar taps select (and open the tool).
+ * Zoom, pegs, handles and selection keep their own gesture consumers and
+ * never reach the pan detector.
  */
 @Composable
 fun TimelineStrip(
@@ -96,6 +104,9 @@ fun TimelineStrip(
     val project = state.project ?: return
     val density = LocalDensity.current
     val scale = remember(density.density, state.zoom) { TimelineScale(density.density, state.zoom) }
+    // The zoom evidence value the scrub protocol logs (re-read on restart —
+    // the pan detector's pointerInput keys include scale.zoom).
+    val zoom = state.zoom
     val durationMs = com.onevideog.editor.editor.ProjectMath.projectDurationMs(project)
     // v0.3.0: the timeline renders out to the widest element so bars placed
     // past the video end stay visible and draggable (they render nothing in
@@ -145,48 +156,99 @@ fun TimelineStrip(
             )
         }
 
-        val scroll = rememberScrollState()
         val vScroll = rememberScrollState()
-        // Real viewport width in px (v0.2.4): the auto-follow window was a
-        // hard-coded 600 px — wrong at any density, thrash-prone on 720 px
-        // devices like the realme C33. Now the follow window is the actual
-        // container width.
+        // Real viewport width in px (v0.2.4): the follow window was once a
+        // hard-coded 600 px — wrong at any density. Under the fixed-cursor
+        // model the window IS the container width, always.
         var viewportPx by remember { mutableStateOf(0f) }
-        // Keep the playhead visible while playing (instant follow; scrubs do
-        // not auto-scroll — the finger owns the viewport while dragging).
-        LaunchedEffect(state.playheadMs, state.isPlaying) {
-            if (state.isPlaying && !state.isScrubbing) {
-                val targetPx = scale.timeToPx(state.playheadMs).toInt()
-                val window = (viewportPx.takeIf { it > 0f } ?: 600f) * 0.8f
-                if (targetPx < scroll.value || targetPx > scroll.value + window) {
-                    scroll.scrollTo(targetPx.coerceAtLeast(0))
-                }
-            }
+        // The content pan keeps the playhead at the viewport CENTRE (pure
+        // math — TimelineViewMath.contentPanPx). Recomputed on every
+        // playhead/zoom/viewport change; reading `state.playheadMs` inside
+        // the offset lambda makes the placement state-aware (the tape slides
+        // under the fixed cursor during playback without recomposition).
+        val playheadPx = { scale.timeToPx(state.playheadMs) }
+        val contentPanPx = {
+            TimelineViewMath.contentPanPx(
+                viewportWidthPx = viewportPx,
+                playheadPx = playheadPx(),
+            )
+        }
+        // Content coordinate at the viewport's left edge — what the
+        // thumbnail visibility math consumes (was the scroll offset).
+        val viewportStartPx = {
+            TimelineViewMath.viewportStartPx(
+                viewportWidthPx = viewportPx,
+                playheadPx = playheadPx(),
+            )
         }
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(220.dp)
-                .onGloballyPositioned { viewportPx = it.size.width.toFloat() },
+                .clipToBounds()
+                .onGloballyPositioned { viewportPx = it.size.width.toFloat() }
+                // v0.11.1 (BUG 4): THE timeline pan — a drag anywhere the
+                // children did not already consume scrubs the time under the
+                // fixed centre cursor. Everything still works because the
+                // child gesture consumers (pegs, handles, bar bodies,
+                // keyframe dots, taps) see the events FIRST; only the rest
+                // falls through to this detector.
+                .pointerInput(durationMs, scale.zoom, density.density) {
+                    detectDragGestures(
+                        onDragStart = { offset ->
+                            viewModel.beginScrub(
+                                pointerXpx = offset.x,
+                                mappedMs = null,
+                                scrollPx = viewportStartPx().roundToInt(),
+                                zoom = zoom,
+                                density = density.density,
+                                durationMs = durationMs,
+                            )
+                        },
+                        onDragEnd = {
+                            viewModel.endScrub(
+                                scrollPx = viewportStartPx().roundToInt(),
+                                zoom = zoom,
+                                density = density.density,
+                                durationMs = durationMs,
+                            )
+                        },
+                        onDragCancel = {
+                            viewModel.endScrub(
+                                scrollPx = viewportStartPx().roundToInt(),
+                                zoom = zoom,
+                                density = density.density,
+                                durationMs = durationMs,
+                            )
+                        },
+                    ) { change, dragAmount ->
+                        change.consume()
+                        // The tape follows the finger: the time under the
+                        // fixed cursor moves OPPOSITE to the drag.
+                        val deltaMs = com.onevideog.editor.editor.TimelineViewMath
+                            .dragDeltaMs(dragAmount.x, scale.msPerPx)
+                        viewModel.scrubTo(viewModel.ui.value.playheadMs + deltaMs)
+                    }
+                },
         ) {
             Column(
                 modifier = Modifier
                     .verticalScroll(vScroll)
-                    .horizontalScroll(scroll)
-                    .fillMaxHeight()
-                    .padding(horizontal = 4.dp),
+                    .offset {
+                        IntOffset(contentPanPx().roundToInt(), 0)
+                    }
+                    .fillMaxHeight(),
             ) {
-                // Scrub ruler: tap or drag ANYWHERE on it to move the
-                // playhead. The one authoritative scrub target — works
-                // paused or playing, at any zoom, over any track.
+                // Scrub ruler: TAP to move the playhead absolutely. Drags
+                // on it fall through to the timeline pan (BUG 4) — the ruler
+                // no longer carries its own drag detector, so its absolute
+                // finger mapping can't fight the fixed-cursor panning.
                 ScrubRuler(
                     durationMs = durationMs,
                     spanMs = spanMs,
                     scale = scale,
                     viewModel = viewModel,
-                    zoom = state.zoom,
-                    scrollPx = { scroll.value },
                 )
                 // Video track — v0.6.0 (H4): between every adjacent pair a
                 // TransitionBadge (⚡ when a transition exists, a dim + when
@@ -221,7 +283,7 @@ fun TimelineStrip(
                                     clip = clip,
                                     index = index,
                                     clipStartPx = clipStartPx,
-                                    scrollState = scroll,
+                                    viewportStartPx = viewportStartPx,
                                     viewportPx = { viewportPx },
                                     selected = clip.id == state.selectedClipId,
                                     missing = clip.id in state.missingClipIds,
@@ -323,15 +385,13 @@ fun TimelineStrip(
                     onOpenTool = onOpenTool,
                 )
             }
-            // Playhead line — a viewport overlay that tracks the horizontal
-            // scroll; the lambda-offset is in px and the scale is px-based,
-            // so it lines up with the ruler at every density and zoom.
+            // The FIXED-CENTRE playhead — drawn ONCE at the viewport centre
+            // (BUG 4: «o cursor fixo ao centro»); the content pans under it.
             Box(
                 modifier = Modifier
                     .offset {
                         IntOffset(
-                            (scale.timeToPx(state.playheadMs) + 4.dp.toPx()).roundToInt() -
-                                scroll.value,
+                            (viewportPx / 2f - 1.dp.toPx()).roundToInt(),
                             0,
                         )
                     }
@@ -344,11 +404,15 @@ fun TimelineStrip(
 }
 
 /**
- * The time ruler used for scrubbing. Pointer x -> time via the SAME
- * [TimelineScale] as the tracks, clamped to [0, durationMs]. Every write
- * goes through the ViewModel scrub protocol ([EditorViewModel.beginScrub] /
- * [scrubTo] / [endScrub]) so the playhead can never be dragged back by
- * player updates.
+ * The time ruler. TAP: pointer x -> time via the SAME [TimelineScale] as the
+ * tracks, clamped to [0, durationMs], through [EditorViewModel.seekTo].
+ *
+ * v0.11.1 (BUG 4): the ruler no longer carries its own drag detector — a
+ * drag on it falls through to the TIMELINE PAN (the fixed-cursor scrub of
+ * [TimelineStrip]); its old absolute finger mapping would have fought the
+ * panning content (the ruler under a moving finger changes meaning every
+ * frame). The tap stays absolute and instant; drags anywhere — ruler
+ * included — scrub through the ViewModel protocol.
  *
  * v0.3.0: the ruler spans [0, spanMs + 4 s] ([spanMs] = widest element) and
  * shades [durationMs, spanMs] as the INACTIVE region — elements placed there
@@ -362,8 +426,6 @@ private fun ScrubRuler(
     spanMs: Long,
     scale: TimelineScale,
     viewModel: EditorViewModel,
-    zoom: Float,
-    scrollPx: () -> Int,
 ) {
     val density = LocalDensity.current
     // Ruler covers the widest element plus 4 s of trailing space.
@@ -379,47 +441,6 @@ private fun ScrubRuler(
                         viewModel.seekTo(scale.pxToTimeClamped(offset.x, durationMs))
                     },
                 )
-            }
-            .pointerInput(durationMs, scale.zoom, density.density) {
-                detectDragGestures(
-                    onDragStart = { offset ->
-                        val mapped = scale.pxToTimeClamped(offset.x, durationMs)
-                        // v0.2.4: full coordinate evidence — px, mapped time,
-                        // scroll, zoom, density — so a device report can
-                        // conclusively show whether the mapping or the finger
-                        // produced a playhead position.
-                        viewModel.beginScrub(
-                            pointerXpx = offset.x,
-                            mappedMs = mapped,
-                            scrollPx = scrollPx(),
-                            zoom = zoom,
-                            density = density.density,
-                            durationMs = durationMs,
-                        )
-                        viewModel.scrubTo(mapped)
-                    },
-                    onDragEnd = {
-                        viewModel.endScrub(
-                            scrollPx = scrollPx(),
-                            zoom = zoom,
-                            density = density.density,
-                            durationMs = durationMs,
-                        )
-                    },
-                    onDragCancel = {
-                        viewModel.endScrub(
-                            scrollPx = scrollPx(),
-                            zoom = zoom,
-                            density = density.density,
-                            durationMs = durationMs,
-                        )
-                    },
-                ) { change, _ ->
-                    change.consume()
-                    // Absolute position (not accumulated deltas) so a fast
-                    // fling can never desync from the finger.
-                    viewModel.scrubTo(scale.pxToTimeClamped(change.position.x, durationMs))
-                }
             },
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -549,12 +570,19 @@ private fun TransitionBadge(hasTransition: Boolean, onClick: () -> Unit) {
  * marks at its left edge (trim/speed/ramp aware — [ThumbStripMath]). The
  * LAST cell is cropped by the block edge, never stretched; the block has
  * NO horizontal padding on the strip, so cells land exactly on ruler x's.
- * No LazyRow, no strip-scroll of its own — a drag on the block body scrolls
- * the TIMELINE (the parent horizontal scroll owns the gesture once nothing
- * below consumes it). Only the cells intersecting the viewport are
+ * No LazyRow, no strip-scroll of its own — a drag on the block body pans
+ * the TIMELINE (BUG 4: the fixed-cursor scrub owns the gesture once
+ * nothing below consumes it). Only the cells intersecting the viewport are
  * composed ([ThumbStripMath.visibleCellRange] via derivedStateOf — the
  * recomposition granularity is one cell, not one scroll pixel), and the
  * decoded-bitmap cache is the bounded ViewModel LRU.
+ *
+ * v0.11.1 (BUG 3 — «clips curtos sobrepõem rótulos e pegas»): the block
+ * renders at its TRUE width (a 12 dp visibility floor only — the old 56 dp
+ * floor stretched short clips over their NEIGHBOURS); the label DEGRADES
+ * (full → duration-only → hidden — [TimelineViewMath.clipLabelMode]) and
+ * the trim pegs SHRINK to fit ([TimelineViewMath.clipPegWidthDp]) so a
+ * short clip never draws labels/pegs over the next clip.
  */
 @Composable
 private fun ClipBlock(
@@ -562,7 +590,7 @@ private fun ClipBlock(
     index: Int,
     /** The block's absolute timeline x (px) — ruler position of the clip t=0. */
     clipStartPx: Float,
-    scrollState: androidx.compose.foundation.ScrollState,
+    viewportStartPx: () -> Float,
     viewportPx: () -> Float,
     selected: Boolean,
     missing: Boolean,
@@ -588,8 +616,13 @@ private fun ClipBlock(
 
     val widthDp = with(density) {
         val liveClip = clip.withTrim(trimStartMs, trimEndMs)
-        scale.spanToPx(SpeedRampPlanner.outputDurationMs(liveClip)).toDp().coerceAtLeast(56.dp)
+        scale.spanToPx(SpeedRampPlanner.outputDurationMs(liveClip)).toDp()
+            .coerceAtLeast(TimelineViewMath.MIN_BLOCK_WIDTH_DP.dp)
     }
+    // BUG 3: the label degrades instead of clipping mid-number over the
+    // pegs; the pegs shrink to fit the block.
+    val labelMode = TimelineViewMath.clipLabelMode(widthDp.value)
+    val pegWidthDp = TimelineViewMath.clipPegWidthDp(widthDp.value)
 
     /** Starts (or resumes) the drag session for [peg]. The clip start is
      *  captured ONCE per gesture (stable while the live state holds). */
@@ -659,7 +692,7 @@ private fun ClipBlock(
                 trimStartMs = trimStartMs,
                 trimEndMs = trimEndMs,
                 clipStartPx = clipStartPx,
-                scrollState = scrollState,
+                viewportStartPx = viewportStartPx,
                 viewportPx = viewportPx,
                 scale = scale,
                 projectId = projectId,
@@ -667,17 +700,32 @@ private fun ClipBlock(
                 index = index,
                 viewModel = viewModel,
             )
-            Text(
-                (if (missing) stringResource(R.string.editor_clip_missing) + " · " else "") +
-                    formatDuration(trimStartMs) + "–" + formatDuration(trimEndMs) +
-                    " · " + formatDuration(trimEndMs - trimStartMs) +
-                    (if (clip.speed != 1f) " · " + String.format("%.2fx", clip.speed) else ""),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (missing) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
+            // v0.11.1 (BUG 3): the label degrades with the block width —
+            // full label, duration only, or NOTHING (never clipped
+            // mid-number over the pegs/the next clip).
+            when (labelMode) {
+                TimelineViewMath.ClipLabelMode.FULL -> Text(
+                    (if (missing) stringResource(R.string.editor_clip_missing) + " · " else "") +
+                        formatDuration(trimStartMs) + "–" + formatDuration(trimEndMs) +
+                        " · " + formatDuration(trimEndMs - trimStartMs) +
+                        (if (clip.speed != 1f) " · " + String.format("%.2fx", clip.speed) else ""),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (missing) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+                TimelineViewMath.ClipLabelMode.DURATION_ONLY -> Text(
+                    (if (missing) stringResource(R.string.editor_clip_missing) + " " else "") +
+                        formatDuration(trimEndMs - trimStartMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (missing) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 2.dp),
+                )
+                TimelineViewMath.ClipLabelMode.HIDDEN -> Unit
+            }
         }
 
         // Trim pegs overlay the block edges; the duration chip floats above.
@@ -686,11 +734,15 @@ private fun ClipBlock(
         // zero player seeks during the drag, ONE commit + ONE seek at the end.
         if (selected) {
             val pegShape = androidx.compose.ui.graphics.RectangleShape
+            // v0.11.1 (BUG 3): the peg hit zone shrinks with the block
+            // ([TimelineViewMath.clipPegWidthDp]) — a short clip's pegs never
+            // overlap each other or the neighbour's block.
+            val pegZoneWidthDp = pegWidthDp.dp
             // Left peg: drags the clip START.
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .width(22.dp)
+                    .width(pegZoneWidthDp)
                     .height(54.dp)
                     .pointerInput(clip.id, clip.trimStartMs, clip.trimEndMs) {
                         detectDragGestures(
@@ -732,7 +784,7 @@ private fun ClipBlock(
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .width(22.dp)
+                    .width(pegZoneWidthDp)
                     .height(54.dp)
                     .pointerInput(clip.id, clip.trimStartMs, clip.trimEndMs) {
                         detectDragGestures(
@@ -816,7 +868,8 @@ private fun ThumbStrip(
     trimStartMs: Long,
     trimEndMs: Long,
     clipStartPx: Float,
-    scrollState: androidx.compose.foundation.ScrollState,
+    /** Content coordinate at the viewport's left edge (fixed-cursor pan). */
+    viewportStartPx: () -> Float,
     viewportPx: () -> Float,
     scale: TimelineScale,
     projectId: String,
@@ -844,9 +897,11 @@ private fun ThumbStrip(
         Regex("_([0-9]+)\\.jpg$").find(file.name)?.groupValues?.get(1)?.toIntOrNull() ?: -1
     }
 
-    // v0.10.1 (PARTE 3): the VISIBLE cell range as a derived state — reading
-    // scrollState.value inside derivedStateOf means recomposition fires when
-    // a cell crosses the viewport edge, not on every scroll pixel.
+    // v0.10.1 (PARTE 3) / v0.11.1 (BUG 4): the VISIBLE cell range as a
+    // derived state — reading the viewport start (now the fixed-cursor pan
+    // position, still a snapshot read: the playhead) inside derivedStateOf
+    // means recomposition fires when a cell crosses the viewport edge, not
+    // on every pan pixel.
     val visibleCells by remember(
         clip.id, clipStartPx, cellWidthPx, cellCount,
     ) {
@@ -855,7 +910,7 @@ private fun ThumbStrip(
                 blockStartPx = clipStartPx,
                 cellWidthPx = cellWidthPx,
                 cellCount = cellCount,
-                viewportStartPx = scrollState.value.toFloat(),
+                viewportStartPx = viewportStartPx(),
                 viewportWidthPx = viewportPx().coerceAtLeast(1f),
             )
         }

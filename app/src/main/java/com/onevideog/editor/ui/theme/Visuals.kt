@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -118,6 +119,15 @@ fun PosterButton(
  * pequeno "assentar" de 2dp (a mesma linguagem do primário, mais discreta).
  * A cor do contorno segue o esquema (preto no shell claro, branco quente no
  * editor escuro); a do conteúdo é do chamador.
+ *
+ * v0.11.1 (BUG 2 — «a sombra aparece através do fundo»): a face é
+ * TRANSPARENTE e nunca pintou o `container` — o rectângulo de sombra
+ * desenhado deslocado por baixo via-se INTEIRO através da face. A sombra
+ * passa a ser o "L" FORA da face ([secondaryShadowRects]): tira à direita +
+ * tira em baixo, sem desfoque, e ao premir o L esvanece na mesma proporção
+ * do assentar (a face desce sobre ela). O `container`, se não for
+ * transparente, é pintado DEPOIS da sombra (a face opaca cobre-a como no
+ * primário).
  */
 @Composable
 fun PosterSecondaryButton(
@@ -149,18 +159,51 @@ fun PosterSecondaryButton(
                 alpha = if (enabled) 1f else 0.4f
             }
             .drawBehind {
-                val s = shadowPx * (1f - drop)
-                drawRect(
-                    color = PosterInk.copy(alpha = 0.55f),
-                    topLeft = Offset(s, s),
-                    size = size,
-                )
+                for (rect in secondaryShadowRects(
+                    widthPx = size.width,
+                    heightPx = size.height,
+                    offsetPx = shadowPx,
+                )) {
+                    drawRect(
+                        color = PosterInk.copy(alpha = 0.55f * (1f - drop)),
+                        topLeft = rect.topLeft,
+                        size = rect.size,
+                    )
+                }
             }
+            .background(container)
             .border(outlineWidth, outlineColor)
             .heightIn(min = minHeight)
             .clickableNoRipple(interactionSource) { if (enabled) onClick() }
             .padding(contentPadding),
         content = content,
+    )
+}
+
+/** Um rectângulo (topLeft + size) da sombra em L do secundário. */
+data class ShadowRect(val topLeft: Offset, val size: Size)
+
+/**
+ * v0.11.1 (BUG 2): a sombra sólida deslocada de um botão de FACE
+ * TRANSPARENTE — só a região FORA da face (o rectângulo deslocado s×s MENOS
+ * a própria face), em dois rectângulos disjuntos (tira direita + tira
+ * baixo), para nada mostrar através do fundo do botão. Pure —
+ * JVM-testada por SecondaryShadowRectsTest.
+ */
+fun secondaryShadowRects(
+    widthPx: Float,
+    heightPx: Float,
+    offsetPx: Float,
+): List<ShadowRect> {
+    val w = widthPx.coerceAtLeast(0f)
+    val h = heightPx.coerceAtLeast(0f)
+    val s = offsetPx.coerceAtLeast(0f)
+    if (w <= 0f || h <= 0f || s <= 0f) return emptyList()
+    return listOf(
+        // Tira DIREITA: x∈[w, w+s], y∈[s, h] (o canto já vem na tira de baixo).
+        ShadowRect(Offset(w, s), Size(s, (h - s).coerceAtLeast(0f))),
+        // Tira BAIXO: x∈[s, s+w], y∈[h, h+s] (inclui o canto inferior direito).
+        ShadowRect(Offset(s, h), Size(w, s)),
     )
 }
 

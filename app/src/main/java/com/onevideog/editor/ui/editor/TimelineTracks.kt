@@ -68,6 +68,13 @@ import kotlin.math.roundToLong
  * preview and export. v0.9.3 (CapCut parity): selected bars show the orange
  * frame, the pegs are orange, trims give a light haptic and a live duration
  * chip — the SAME trim language as the video track.
+ *
+ * v0.11.1 (BUG 3): audio bars are the NEUTRAL family (secondary — a warm
+ * gray) so the AUDIO track and the OVERLAY lanes (primary/orange) can never
+ * be confused at a glance anymore — the two schemes previously drew BOTH
+ * from the same orange slot (tertiary == primary in the poster scheme).
+ * Short bars: the trim handles SHRINK to fit and the label HIDES below a
+ * readable width ([TimelineViewMath]) — no handle/label overlaps.
  */
 
 private const val MIN_AUDIO_MS = 150L
@@ -95,6 +102,12 @@ internal fun AudioTrackRow(
     // the user sees it will not be heard/exported there.
     val outsideVideo = videoEndMs > 0L && audioClip.startMs >= videoEndMs
     val barAlpha = if (outsideVideo) 0.35f else 1f
+    val barWidthDp = with(LocalDensity.current) { scale.spanToPx(durationMs).toDp() }
+    // v0.11.1 (BUG 3): handles/labels that FIT the bar.
+    val handleWidthDp = com.onevideog.editor.editor.TimelineViewMath
+        .barHandleWidthDp(barWidthDp.value)
+    val labelVisible = com.onevideog.editor.editor.TimelineViewMath
+        .barLabelVisible(barWidthDp.value)
 
     Box(
         modifier = Modifier
@@ -105,7 +118,7 @@ internal fun AudioTrackRow(
             modifier = Modifier
                 .offset { IntOffset(scale.timeToPx(startMs).roundToInt(), 0) }
                 .padding(horizontal = 3.dp, vertical = 2.dp)
-                .width(with(LocalDensity.current) { scale.spanToPx(durationMs).toDp() })
+                .width(barWidthDp)
                 .clip(androidx.compose.ui.graphics.RectangleShape)
                 .then(
                     // v0.9.3: the orange selection frame — the SAME trim
@@ -121,9 +134,13 @@ internal fun AudioTrackRow(
                     },
                 )
                 .background(
-                    (if (selected) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f)
-                    else MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f)).copy(alpha = 
-                        (if (selected) 0.4f else 0.18f) * barAlpha),
+                    // v0.11.1 (BUG 3): the NEUTRAL family — audio bars are
+                    // NOT orange anymore (tertiary == primary == PosterOrange
+                    // in the poster scheme made audio and overlay lanes
+                    // indistinguishable).
+                    MaterialTheme.colorScheme.secondary.copy(
+                        alpha = (if (selected) 0.40f else 0.18f) * barAlpha,
+                    ),
                 )
                 // Body: tap selects; drag moves the clip in time.
                 .pointerInput(audioClip.id, audioClip.startMs) {
@@ -211,23 +228,27 @@ internal fun AudioTrackRow(
                         .padding(start = 4.dp)
                         .size(14.dp),
                 )
-                Text(
-                    audioClip.displayName + " · " + formatDuration(durationMs) +
-                        (if (audioClip.loop) " · ∞" else "") +
-                        (if (audioClip.volume != 1f) " · " + (audioClip.volume * 100).toInt() + "%" else "") +
-                        (if (outsideVideo) " · " + stringResource(R.string.timeline_outside_video) else ""),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = barAlpha),
-                    maxLines = 1,
-                    modifier = Modifier.padding(start = 4.dp, end = 20.dp),
-                )
+                if (labelVisible) {
+                    Text(
+                        audioClip.displayName + " · " + formatDuration(durationMs) +
+                            (if (audioClip.loop) " · ∞" else "") +
+                            (if (audioClip.volume != 1f) " · " + (audioClip.volume * 100).toInt() + "%" else "") +
+                            (if (outsideVideo) " · " + stringResource(R.string.timeline_outside_video) else ""),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = barAlpha),
+                        maxLines = 1,
+                        modifier = Modifier.padding(start = 4.dp, end = 20.dp),
+                    )
+                }
             }
             // Left/right trim edge handles (on top of the body).
-            // v0.3.0: 24 dp-wide targets (was 18 dp) — small-screen error rate.
+            // v0.3.0: 24 dp targets; v0.11.1 (BUG 3): the width SHRINKS to fit
+            // the bar — a narrow bar's handles never overlap each other or
+            // the neighbours ([TimelineViewMath.barHandleWidthDp]).
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .width(24.dp)
+                    .width(handleWidthDp.dp)
                     .fillMaxHeight()
                     .pointerInput(audioClip.id, audioClip.trimStartMs, audioClip.startMs) {
                         detectDragGestures(
@@ -269,13 +290,13 @@ internal fun AudioTrackRow(
                         .width(3.dp)
                         .fillMaxHeight()
                         .clip(androidx.compose.ui.graphics.RectangleShape)
-                        .background(MaterialTheme.colorScheme.tertiary),
+                        .background(MaterialTheme.colorScheme.secondary),
                 )
             }
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .width(24.dp)
+                    .width(handleWidthDp.dp)
                     .fillMaxHeight()
                     .pointerInput(audioClip.id, audioClip.trimEndMs) {
                         detectDragGestures(
@@ -307,7 +328,7 @@ internal fun AudioTrackRow(
                         .width(3.dp)
                         .fillMaxHeight()
                         .clip(androidx.compose.ui.graphics.RectangleShape)
-                        .background(MaterialTheme.colorScheme.tertiary),
+                        .background(MaterialTheme.colorScheme.secondary),
                 )
             }
         }
@@ -382,6 +403,11 @@ private fun OverlayBar(
     val endMs = liveEnd ?: overlay.endMs
     val duration = (endMs - startMs).coerceAtLeast(1)
     val barW = with(LocalDensity.current) { scale.spanToPx(duration).toDp() }
+    // v0.11.1 (BUG 3): handles/label that FIT the bar.
+    val handleWidthDp = com.onevideog.editor.editor.TimelineViewMath
+        .barHandleWidthDp(barW.value)
+    val labelVisible = com.onevideog.editor.editor.TimelineViewMath
+        .barLabelVisible(barW.value)
     // v0.3.0: a bar entirely past the video end renders nothing (preview
     // and export share the rule) — draw it dimmed with a hint so the state
     // is visible and the bar can still be dragged back into range.
@@ -462,18 +488,20 @@ private fun OverlayBar(
                     .padding(start = 3.dp)
                     .size(12.dp),
             )
-            Text(
-                when (overlay.kind) {
-                    OverlayKind.TEXT -> overlay.text.take(16)
-                    else -> stringResource(R.string.timeline_image_marker)
-                } +
-                    (if (outsideVideo) " · " + stringResource(R.string.timeline_outside_video) else "") +
-                    (if (!overlay.visible) " · " + stringResource(R.string.layer_hide) else ""),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (dimmed) 0.5f else 1f),
-                maxLines = 1,
-                modifier = Modifier.padding(start = 3.dp, end = 20.dp),
-            )
+            if (labelVisible) {
+                Text(
+                    when (overlay.kind) {
+                        OverlayKind.TEXT -> overlay.text.take(16)
+                        else -> stringResource(R.string.timeline_image_marker)
+                    } +
+                        (if (outsideVideo) " · " + stringResource(R.string.timeline_outside_video) else "") +
+                        (if (!overlay.visible) " · " + stringResource(R.string.layer_hide) else ""),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (dimmed) 0.5f else 1f),
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = 3.dp, end = 20.dp),
+                )
+            }
         }
         // Keyframe markers (v0.5.0, F2): one dot per keyframe at its time
         // inside the bar. TAP seeks to it; DRAG moves it in time through
@@ -540,11 +568,12 @@ private fun OverlayBar(
             }
         }
         // Left edge trim handle (on top of the body).
-        // v0.3.0: 24 dp-wide targets (was 16 dp) — small-screen error rate.
+        // v0.3.0: 24 dp targets; v0.11.1 (BUG 3): the width SHRINKS to fit
+        // the bar ([TimelineViewMath.barHandleWidthDp]).
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .width(24.dp)
+                .width(handleWidthDp.dp)
                 .fillMaxHeight()
                 .pointerInput(overlay.id, overlay.startMs, overlay.endMs) {
                     detectDragGestures(
@@ -582,7 +611,7 @@ private fun OverlayBar(
         Box(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .width(24.dp)
+                .width(handleWidthDp.dp)
                 .fillMaxHeight()
                 .pointerInput(overlay.id, overlay.startMs, overlay.endMs) {
                     detectDragGestures(

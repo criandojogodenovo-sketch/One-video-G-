@@ -55,19 +55,20 @@ class OverlayTextRenderTest {
 
     @Test
     fun `multi-line wrap reproduces the export line assignment and block height`() {
-        // 250 five-char words at 10 px/CHAR: word+space = 60 px, so
-        // wrapMaxWidth (1728 * 0.98 = 1693.44 px) fits 28 words per line
-        // (28*6-1 = 167 chars = 1670 px; 29 words = 1730 px > wrap) ->
-        // 8 lines of 28 + 1 line of 26.
+        // 250 five-char words at 10 px/CHAR: word+space = 60 px, so with
+        // sizeFrac 0.1 (fontPx = 108) the v0.11.1 FONT-PROPORTIONAL budget
+        // (1693.44 × 0.1/0.07 = 2419.2 px) fits 40 words per line
+        // (40*6-1 = 239 chars = 2390 px; 41 words = 2450 px > wrap) ->
+        // 6 lines of 40 + 1 line of 10.
         val text = List(250) { "wwwww" }.joinToString(" ")
         val layout = OverlayTextRender.layout(textOverlay(text), measure)
-        val line28 = List(28) { "wwwww" }.joinToString(" ")
-        val line26 = List(26) { "wwwww" }.joinToString(" ")
-        assertEquals(List(8) { line28 } + line26, layout.lines)
-        // Block height: 9 lines * 108 + 8 * (108 * 0.22) + 2 * 2.
-        assertEquals(1166, layout.blockH)
-        // Widest line 1670 + 2*2 = 1674.
-        assertEquals(1674, layout.blockW)
+        val line40 = List(40) { "wwwww" }.joinToString(" ")
+        val line10 = List(10) { "wwwww" }.joinToString(" ")
+        assertEquals(List(6) { line40 } + line10, layout.lines)
+        // Block height: 7 lines * 108 + 6 * (108 * 0.22) + 2 * 2 = 902.
+        assertEquals(902, layout.blockH)
+        // Widest line 2390 + 2*2 = 2394.
+        assertEquals(2394, layout.blockW)
         assertEquals(250 * 6 - 1, layout.charCount)
     }
 

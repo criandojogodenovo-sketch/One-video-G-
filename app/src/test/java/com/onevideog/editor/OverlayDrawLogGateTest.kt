@@ -82,4 +82,61 @@ class OverlayDrawLogGateTest {
         val oldest = OverlayDrawLogGates.gateFor("pvw-lru-0")
         assertTrue(oldest.shouldLog(sigA)) // fresh instance (lastSig null)
     }
+
+    // ---- v0.11.1 (BUG 5 — «deixar de gravar OVERLAY_DRAW por fotograma») ----
+    // The TRIGGER signature is the static/content state: id + kind + content.
+    // The playhead-EVALUATED transform (x, y, scale, rot, opacity, box) is
+    // NOT an input — an animated overlay re-evaluates it every frame, and
+    // the v0.9.4 signature that carried it logged one event PER FRAME.
+
+    @Test
+    fun `a assinatura de gatilho ignora os valores avaliados pelo playhead`() {
+        val base = OverlayDrawLogGates.recordSignature(
+            "ov1", "TEXT", "text block=340x120 lines=2 chars=10",
+        )
+        val sameContent = OverlayDrawLogGates.recordSignature(
+            "ov1", "TEXT", "text block=340x120 lines=2 chars=10",
+        )
+        assertEquals(base, sameContent)
+        val gate = OverlayDrawLogGate()
+        assertTrue(gate.shouldLog(base)); gate.log(base)
+        // 60 «fotogramas» de animação (transform avaliado diferente): a
+        // assinatura NÃO contém os valores avaliados — zero re-gatilhos.
+        var logs = 0
+        repeat(60) {
+            if (gate.shouldLog(sameContent)) {
+                gate.log(sameContent)
+                logs++
+            }
+        }
+        assertEquals(0, logs)
+    }
+
+    @Test
+    fun `chegada de conteudo assincrono re-gatiliza (o join ganha um registo)`() {
+        val gate = OverlayDrawLogGate()
+        val before = OverlayDrawLogGates.recordSignature(
+            "ov1", "TEXT", "text block=340x120 lines=2 chars=10",
+        )
+        val after = before + "|" + OverlayDrawLogGates.recordSignature(
+            "ov2", "IMAGE", "image bitmap=1024x768",
+        )
+        assertTrue(gate.shouldLog(before)); gate.log(before)
+        assertTrue(gate.shouldLog(after)); gate.log(after) // decode landed
+        assertFalse(gate.shouldLog(after))
+    }
+
+    @Test
+    fun `edicao de conteudo re-gatiliza (texto re-embrulhado)`() {
+        val gate = OverlayDrawLogGate()
+        val a = OverlayDrawLogGates.recordSignature(
+            "ov1", "TEXT", "text block=340x120 lines=2 chars=10",
+        )
+        val b = OverlayDrawLogGates.recordSignature(
+            "ov1", "TEXT", "text block=340x200 lines=3 chars=25",
+        )
+        assertTrue(gate.shouldLog(a)); gate.log(a)
+        assertTrue(gate.shouldLog(b)); gate.log(b)
+        assertFalse(gate.shouldLog(b))
+    }
 }

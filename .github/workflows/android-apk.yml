@@ -15,8 +15,8 @@ permissions:
   contents: write
 
 env:
-  # v0.11.0 (cartaz): matches versionName/versionCode 32 in app/build.gradle.kts.
-  APP_VERSION: "0.11.0"
+  # v0.11.1 (ronda de bugs 1–8): matches versionName/versionCode 33 in app/build.gradle.kts.
+  APP_VERSION: "0.11.1"
 
 jobs:
   release:
