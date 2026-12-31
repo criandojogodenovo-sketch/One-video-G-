@@ -75,6 +75,10 @@
     <string name="zoom_label">Zoom</string>
 
     <!-- Tools -->
+    <string name="tools_edit">Edit</string>
+    <string name="tools_media">Media</string>
+    <string name="tools_adjust">Adjust</string>
+    <string name="tools_import_video_row">Import video</string>
     <string name="tools_trim">Trim</string>
     <string name="tools_split">Split</string>
     <string name="tools_volume">Volume</string>

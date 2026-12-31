@@ -2,6 +2,7 @@ package com.onevideog.editor.ui.editor
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.IosShare
@@ -44,9 +45,12 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,13 +64,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.onevideog.editor.R
 import com.onevideog.editor.ui.common.OvgAlertDialog
-import com.onevideog.editor.ui.theme.GlazedOrangeButton
-import com.onevideog.editor.ui.theme.OnOrange
+import com.onevideog.editor.ui.theme.PosterButton
+import com.onevideog.editor.ui.theme.PosterEditorVignette
+import com.onevideog.editor.ui.theme.PosterSecondaryButton
+import com.onevideog.editor.ui.theme.clickableNoRipple
 import com.onevideog.editor.editor.EditorViewModel
 import com.onevideog.editor.editor.PlaybackErrorPolicy
 import com.onevideog.editor.ui.home.formatDuration
@@ -92,6 +99,9 @@ fun EditorScreen(
     val state by viewModel.ui.collectAsState()
     val context = LocalContext.current
     var activeTool by remember { mutableStateOf<Tool?>(null) }
+    // v0.11.0 (cartaz): a categoria aberta na barra de ferramentas
+    // (Editar / Media / Áudio / Texto / Efeitos / Ajustar).
+    var activeCategory by remember { mutableStateOf<ToolCategory?>(null) }
     // v0.6.0 (H5): the transition sheet is opened from the timeline badge
     // between two adjacent video clips (pair of clip ids).
     var transitionPair by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -209,7 +219,8 @@ fun EditorScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            // v0.11.0 (cartaz): editor escuro — radial #1D1B1A → #050505.
+            .background(PosterEditorVignette),
     ) {
         EditorTopBar(
             canUndo = state.canUndo,
@@ -279,12 +290,12 @@ fun EditorScreen(
                 onOpenTransition = { pair -> transitionPair = pair },
             )
 
-            ToolBarRow(
+            CategoryBarRow(
                 onImport = {
                     importLauncher.launch(arrayOf("video/*"))
                 },
+                onCategory = { activeCategory = it },
                 onTool = { activeTool = it },
-                hasContent = com.onevideog.editor.editor.ProjectMath.projectDurationMs(project) > 0,
             )
         }
 
@@ -346,6 +357,23 @@ fun EditorScreen(
             viewModel = viewModel,
             onDismiss = { activeTool = null },
             onOpenTool = { activeTool = it },
+        )
+    }
+
+    // v0.11.0 (cartaz): folha da categoria — lista as funções REAIS dessa
+    // categoria, cada uma abre a folha da ferramenta existente.
+    activeCategory?.let { category ->
+        CategorySheet(
+            category = category,
+            onDismiss = { activeCategory = null },
+            onTool = {
+                activeCategory = null
+                activeTool = it
+            },
+            onImportVideo = {
+                activeCategory = null
+                importLauncher.launch(arrayOf("video/*"))
+            },
         )
     }
 
@@ -418,7 +446,7 @@ private fun EditorTopBar(
                 Icons.AutoMirrored.Filled.Undo,
                 contentDescription = stringResource(R.string.a11y_undo),
                 tint = if (canUndo) MaterialTheme.colorScheme.onBackground
-                else MaterialTheme.colorScheme.outline,
+                else MaterialTheme.colorScheme.outlineVariant,
             )
         }
         IconButton(onClick = onRedo, enabled = canRedo) {
@@ -426,28 +454,28 @@ private fun EditorTopBar(
                 Icons.AutoMirrored.Filled.Redo,
                 contentDescription = stringResource(R.string.a11y_redo),
                 tint = if (canRedo) MaterialTheme.colorScheme.onBackground
-                else MaterialTheme.colorScheme.outline,
+                else MaterialTheme.colorScheme.outlineVariant,
             )
         }
-        // v0.9.3: glazed-orange Export action (was FilledTonalButton — the
-        // unset secondaryContainer slot rendered it grey-purple).
-        GlazedOrangeButton(
+        Spacer(Modifier.width(6.dp))
+        // v0.11.0 (cartaz): EXPORTAR — botão primário com contorno e sombra
+        // sólida; texto preto sobre laranja.
+        PosterButton(
             onClick = onExport,
-            shape = RoundedCornerShape(14.dp),
-            elevation = 8.dp,
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            shadowOffset = 3.dp,
         ) {
             Icon(
                 Icons.Filled.IosShare,
                 contentDescription = null,
-                tint = OnOrange,
-                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(16.dp),
             )
             Spacer(Modifier.width(6.dp))
             Text(
                 stringResource(R.string.export_title),
-                color = OnOrange,
-                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onPrimary,
+                style = MaterialTheme.typography.labelMedium,
             )
         }
     }
@@ -465,12 +493,12 @@ private fun TransportBar(viewModel: EditorViewModel) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
             .padding(horizontal = 8.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        IconButton(onClick = { viewModel.seekTo(state.playheadMs - 10_000) }, modifier = Modifier.size(46.dp)) {
+        // Toque mínimo 48dp (cartaz).
+        IconButton(onClick = { viewModel.seekTo(state.playheadMs - 10_000) }, modifier = Modifier.size(48.dp)) {
             Icon(
                 Icons.Filled.Replay10,
                 contentDescription = stringResource(R.string.a11y_back_10s),
@@ -479,7 +507,7 @@ private fun TransportBar(viewModel: EditorViewModel) {
         }
         IconButton(
             onClick = { viewModel.setPlaying(!state.isPlaying) },
-            modifier = Modifier.size(46.dp),
+            modifier = Modifier.size(48.dp),
         ) {
             Icon(
                 if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
@@ -490,7 +518,7 @@ private fun TransportBar(viewModel: EditorViewModel) {
                 modifier = Modifier.size(34.dp),
             )
         }
-        IconButton(onClick = { viewModel.seekTo(state.playheadMs + 10_000) }, modifier = Modifier.size(46.dp)) {
+        IconButton(onClick = { viewModel.seekTo(state.playheadMs + 10_000) }, modifier = Modifier.size(48.dp)) {
             Icon(
                 Icons.Filled.Forward10,
                 contentDescription = stringResource(R.string.a11y_forward_10s),
@@ -498,9 +526,10 @@ private fun TransportBar(viewModel: EditorViewModel) {
             )
         }
         Spacer(Modifier.width(4.dp))
+        // v0.11.0: timecode em mono — dígitos tabulares, não "saltam".
         Text(
             formatDuration(state.playheadMs) + " / " + formatDuration(durationMs),
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onBackground,
         )
         if (state.isScrubbing) {
@@ -514,21 +543,41 @@ private fun TransportBar(viewModel: EditorViewModel) {
 }
 
 /**
- * v0.8.1 (BUG B fix — device report: the FORMAT/aspect tool was unreachable):
- * the ONE toolbar list — tool order and icon, rendered by [ToolBarRow].
+ * v0.11.0 (cartaz): a barra de ferramentas passou de 15 botões numa fila
+ * (v0.8.1, scroll horizontal) para SEIS CATEGORIAS — Editar / Media /
+ * Áudio / Texto / Efeitos / Ajustar — cada uma abrindo uma folha com as
+ * funções REAIS dessa categoria. Nenhuma ferramenta desapareceu: a mapa
+ * [TOOLS_BY_CATEGORY] cobre cada entrada do enum Tool (excepto KEYFRAMES,
+ * que continua contextual no painel de transformação) — o
+ * ToolBarCoverageTest fixa isso.
  *
- * Root cause of the device report: the tool set grew across releases
- * (v0.7.0 added CURVES + SPEED_RAMP) while the Row stayed non-scrollable —
- * 13 tools + 2 import buttons at 44 dp = 660 dp of content on a ~360-393 dp
- * screen, so every button past the edge was silently clipped. The ASPECT
- * tool sat exactly at slot 9 — the first one off-screen. The row is now
- * horizontally scrollable and the list is TOP-LEVEL so the coverage test
- * (ToolBarCoverageTest) can prove every Tool enum entry has an icon slot —
- * the toolbar can never silently drop a tool again. (Sheet coverage is
- * compile-enforced: ToolSheet's `when` has no else branch, so a new Tool
- * without a panel fails the build.)
+ * MEDIA inclui a acção "Importar vídeo" (o mesmo importLauncher de sempre
+ * — v0.5.2: o vídeo importado torna-se a base de um projecto sem vídeo
+ * pelo MESMO caminho importVideo; projectos só se criam no Início).
  */
-internal val TOOLBAR_TOOLS: List<Pair<Tool, androidx.compose.ui.graphics.vector.ImageVector>> = listOf(
+internal enum class ToolCategory(val labelRes: Int) {
+    EDIT(R.string.tools_edit),
+    MEDIA(R.string.tools_media),
+    AUDIO(R.string.tools_audio),
+    TEXT(R.string.tools_text),
+    EFFECTS(R.string.tools_effects),
+    ADJUST(R.string.tools_adjust),
+}
+
+internal val TOOL_CATEGORY_ICONS: Map<ToolCategory, androidx.compose.ui.graphics.vector.ImageVector> = mapOf(
+    ToolCategory.EDIT to Icons.Filled.ContentCut,
+    ToolCategory.MEDIA to Icons.Filled.Add,
+    ToolCategory.AUDIO to Icons.Filled.AudioFile,
+    ToolCategory.TEXT to Icons.Filled.TextFields,
+    ToolCategory.EFFECTS to Icons.Filled.BlurOn,
+    ToolCategory.ADJUST to Icons.Filled.Tune,
+)
+
+/** Ordem canónica das categorias na barra. */
+internal val TOOL_CATEGORIES: List<ToolCategory> = ToolCategory.entries.toList()
+
+/** Ícone de cada ferramenta (folhas de categoria e coverage test). */
+internal val TOOL_ICONS: Map<Tool, androidx.compose.ui.graphics.vector.ImageVector> = mapOf(
     Tool.LAYERS to Icons.Filled.Layers,
     Tool.TRIM to Icons.Filled.ContentCut,
     Tool.SPLIT to Icons.Filled.Add,
@@ -539,8 +588,6 @@ internal val TOOLBAR_TOOLS: List<Pair<Tool, androidx.compose.ui.graphics.vector.
     Tool.COLOR to Icons.Filled.Palette,
     Tool.CURVES to Icons.Filled.Tune,
     Tool.EFFECTS to Icons.Filled.BlurOn,
-    // v0.9.0 (Fase L): depth/camera (3D box) + style (sparkles) — distinct
-    // icons, ToolBarCoverageTest-enforced.
     Tool.DEPTH to Icons.Filled.ViewInAr,
     Tool.STYLE to Icons.Filled.AutoAwesome,
     Tool.TEXT to Icons.Filled.TextFields,
@@ -548,62 +595,144 @@ internal val TOOLBAR_TOOLS: List<Pair<Tool, androidx.compose.ui.graphics.vector.
     Tool.AUDIO to Icons.Filled.AudioFile,
 )
 
+/**
+ * Ferramentas por categoria — TOP-LEVEL para o ToolBarCoverageTest provar
+ * que nenhuma entrada do enum Tool desapareceu silenciosamente.
+ */
+internal val TOOLS_BY_CATEGORY: Map<ToolCategory, List<Tool>> = mapOf(
+    ToolCategory.EDIT to listOf(Tool.LAYERS, Tool.TRIM, Tool.SPLIT, Tool.SPEED, Tool.SPEED_RAMP),
+    ToolCategory.MEDIA to listOf(Tool.IMAGE),
+    ToolCategory.AUDIO to listOf(Tool.AUDIO),
+    ToolCategory.TEXT to listOf(Tool.TEXT),
+    ToolCategory.EFFECTS to listOf(Tool.EFFECTS, Tool.DEPTH, Tool.STYLE),
+    ToolCategory.ADJUST to listOf(Tool.ASPECT, Tool.COLOR, Tool.CURVES, Tool.VOLUME),
+)
+
+/**
+ * Barra de categorias do cartaz: seis botões secundários (transparentes,
+ * contorno 1dp), mono, scroll horizontal para ecrãs estreitos. Tocar abre a
+ * folha da categoria com as funções reais.
+ */
 @Composable
-private fun ToolBarRow(
+private fun CategoryBarRow(
     onImport: () -> Unit,
+    onCategory: (ToolCategory) -> Unit,
     onTool: (Tool) -> Unit,
-    hasContent: Boolean,
 ) {
-    val tools = TOOLBAR_TOOLS
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            // v0.8.1 (BUG B): the row overflows on every phone width (15
-            // x 44 dp buttons) — scroll it so NO tool is ever unreachable
-            // (the device report's missing FORMAT tool was clipped, not
-            // removed).
             .horizontalScroll(rememberScrollState())
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(vertical = 6.dp, horizontal = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(vertical = 6.dp, horizontal = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        IconButton(onClick = onImport, modifier = Modifier.size(44.dp)) {
-            Icon(
-                Icons.Filled.Add,
-                contentDescription = stringResource(R.string.a11y_import_video),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        }
-        // v0.5.2: the camera button IS "Adicionar vídeo" — always active,
-        // opens the video selector on the CURRENT project. The imported video
-        // becomes the base of a video-less project (duration = video length,
-        // existing overlays kept) through the one shared [importVideo] path.
-        // The v0.5.1 behaviour (create a NEW empty project from inside the
-        // editor) is intentionally gone — projects are only created on the
-        // home screen ("Novo projeto" / "Projeto vazio").
-        IconButton(onClick = onImport, modifier = Modifier.size(44.dp)) {
-            Icon(
-                Icons.Filled.Videocam,
-                contentDescription = stringResource(R.string.a11y_add_video),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        }
-        tools.forEach { (tool, icon) ->
-            IconButton(
-                onClick = { onTool(tool) },
-                // Layers/aspect are always available; editing tools need a
-                // non-empty timeline (overlays/audio can exist without clips).
-                enabled = hasContent || tool == Tool.AUDIO || tool == Tool.ASPECT ||
-                    tool == Tool.LAYERS,
-                modifier = Modifier.size(44.dp),
+        TOOL_CATEGORIES.forEach { category ->
+            PosterSecondaryButton(
+                onClick = { onCategory(category) },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                shadowOffset = 0.dp,
             ) {
                 Icon(
-                    icon,
-                    contentDescription = stringResource(tool.labelRes),
-                    tint = MaterialTheme.colorScheme.onBackground,
+                    TOOL_CATEGORY_ICONS[category],
+                    contentDescription = stringResource(category.labelRes),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    stringResource(category.labelRes),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
         }
+    }
+}
+
+/**
+ * Folha da categoria: lista por linhas das funções reais — cada linha abre
+ * a folha da ferramenta existente (ToolSheet); MEDIA inclui "Importar
+ * vídeo" (o importLauncher partilhado). Cantos rectos, hairlines entre
+ * linhas, labels mono.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CategorySheet(
+    category: ToolCategory,
+    onDismiss: () -> Unit,
+    onTool: (Tool) -> Unit,
+    onImportVideo: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+        ) {
+            Text(
+                stringResource(category.labelRes).uppercase(),
+                style = MaterialTheme.typography.titleMedium,
+                letterSpacing = 1.sp,
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
+            // MEDIA: "Importar vídeo" primeiro — a acção de importação
+            // partilhada (v0.5.2) que a barra antiga tinha como botão (+).
+            if (category == ToolCategory.MEDIA) {
+                CategorySheetRow(
+                    icon = Icons.Filled.Videocam,
+                    label = stringResource(R.string.tools_import_video_row),
+                    onClick = onImportVideo,
+                )
+                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            }
+            TOOLS_BY_CATEGORY[category].orEmpty().forEach { tool ->
+                CategorySheetRow(
+                    icon = TOOL_ICONS[tool],
+                    label = stringResource(tool.labelRes),
+                    onClick = { onTool(tool) },
+                )
+                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategorySheetRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector?,
+    label: String,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clickableNoRipple(interaction, onClick)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(14.dp))
+        }
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            Icons.Filled.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

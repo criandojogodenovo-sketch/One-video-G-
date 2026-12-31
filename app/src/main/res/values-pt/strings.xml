@@ -75,6 +75,10 @@
     <string name="zoom_label">Ampliação</string>
 
     <!-- Ferramentas -->
+    <string name="tools_edit">Editar</string>
+    <string name="tools_media">Media</string>
+    <string name="tools_adjust">Ajustar</string>
+    <string name="tools_import_video_row">Importar vídeo</string>
     <string name="tools_trim">Cortar</string>
     <string name="tools_split">Dividir</string>
     <string name="tools_volume">Volume</string>

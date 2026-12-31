@@ -106,7 +106,7 @@ internal fun AudioTrackRow(
                 .offset { IntOffset(scale.timeToPx(startMs).roundToInt(), 0) }
                 .padding(horizontal = 3.dp, vertical = 2.dp)
                 .width(with(LocalDensity.current) { scale.spanToPx(durationMs).toDp() })
-                .clip(RoundedCornerShape(6.dp))
+                .clip(androidx.compose.foundation.shape.RectangleShape)
                 .then(
                     // v0.9.3: the orange selection frame — the SAME trim
                     // language as the video track (pegs live below).
@@ -114,7 +114,7 @@ internal fun AudioTrackRow(
                         Modifier.border(
                             width = 1.5.dp,
                             color = MaterialTheme.colorScheme.primary,
-                            shape = RoundedCornerShape(6.dp),
+                            shape = androidx.compose.foundation.shape.RectangleShape,
                         )
                     } else {
                         Modifier
@@ -268,7 +268,7 @@ internal fun AudioTrackRow(
                         .padding(3.dp)
                         .width(3.dp)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(2.dp))
+                        .clip(androidx.compose.foundation.shape.RectangleShape)
                         .background(MaterialTheme.colorScheme.tertiary),
                 )
             }
@@ -306,7 +306,7 @@ internal fun AudioTrackRow(
                         .padding(3.dp)
                         .width(3.dp)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(2.dp))
+                        .clip(androidx.compose.foundation.shape.RectangleShape)
                         .background(MaterialTheme.colorScheme.tertiary),
                 )
             }
@@ -393,7 +393,7 @@ private fun OverlayBar(
             .offset { IntOffset(scale.timeToPx(startMs).roundToInt(), 0) }
             .padding(start = 3.dp, top = 2.dp, bottom = 2.dp)
             .width(barW)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(androidx.compose.foundation.shape.RectangleShape)
             .then(
                 // v0.9.3: the orange selection frame — the SAME trim
                 // language as the video track.
@@ -401,7 +401,7 @@ private fun OverlayBar(
                     Modifier.border(
                         width = 1.5.dp,
                         color = MaterialTheme.colorScheme.primary,
-                        shape = RoundedCornerShape(6.dp),
+                        shape = androidx.compose.foundation.shape.RectangleShape,
                     )
                 } else {
                     Modifier
@@ -533,7 +533,7 @@ private fun OverlayBar(
                     Box(
                         modifier = Modifier
                             .size(8.dp)
-                            .clip(RoundedCornerShape(4.dp))
+                            .clip(androidx.compose.foundation.shape.RectangleShape)
                             .background(MaterialTheme.colorScheme.secondary),
                     )
                 }
@@ -574,7 +574,7 @@ private fun OverlayBar(
                     .padding(3.dp)
                     .width(3.dp)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(2.dp))
+                    .clip(androidx.compose.foundation.shape.RectangleShape)
                     .background(MaterialTheme.colorScheme.primary),
             )
         }
@@ -612,7 +612,7 @@ private fun OverlayBar(
                     .padding(3.dp)
                     .width(3.dp)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(2.dp))
+                    .clip(androidx.compose.foundation.shape.RectangleShape)
                     .background(MaterialTheme.colorScheme.primary),
             )
         }
@@ -623,14 +623,14 @@ private fun OverlayBar(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .offset(y = (-18).dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(androidx.compose.foundation.shape.RectangleShape)
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.9f))
                     .padding(horizontal = 6.dp, vertical = 1.dp),
             ) {
                 Text(
                     formatDuration(duration),
                     style = MaterialTheme.typography.labelSmall,
-                    color = com.onevideog.editor.ui.theme.OnOrange,
+                    color = MaterialTheme.colorScheme.onPrimary,
                 )
             }
         }
