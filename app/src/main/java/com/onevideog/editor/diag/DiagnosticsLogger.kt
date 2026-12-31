@@ -275,13 +275,15 @@ object DiagnosticsLogger {
     fun writeCrashNow(thread: Thread?, throwable: Throwable) {
         val s = store ?: return
         runCatching {
+            val opId = OpRegistry.newOpId("crash", SystemClock.uptimeMillis())
+            val atMs = System.currentTimeMillis()
             s.append(
                 DiagnosticEvent(
-                    epochMs = System.currentTimeMillis(),
+                    epochMs = atMs,
                     severity = Severity.ERROR,
                     subsystem = "crash",
                     stage = "UNCAUGHT",
-                    opId = OpRegistry.newOpId("crash", SystemClock.uptimeMillis()),
+                    opId = opId,
                     message = "uncaught exception on thread=${thread?.name ?: "?"}",
                     throwable = throwable,
                     // v0.10.1 (PARTE 4): app crashes (uncaught exceptions)
@@ -289,6 +291,20 @@ object DiagnosticsLogger {
                     // must be identifiable from the device report alone.
                     fullStack = true,
                 ),
+            )
+            // v0.11.1 (BUG 6 — crash-03591337): the crash op enters the
+            // registry TOO, immediately (in-RAM, no IO on the dying process
+            // beyond the bounded record above) — "Recent operations" now
+            // lists the crash with its id/state even BEFORE a restart replay,
+            // and the report shows the crash record at the TOP.
+            registry.record(
+                opId = opId,
+                kind = OpRegistry.kindFor("crash", opId),
+                stage = "UNCAUGHT",
+                severity = Severity.ERROR,
+                atMs = atMs,
+                finalState = "failure",
+                detail = throwable.javaClass.simpleName,
             )
         }
     }
@@ -364,6 +380,9 @@ object DiagnosticsLogger {
             lastExportState = lastExportStateLine,
             interruptedExport = interruptedExportLine,
             logLines = lines,
+            // v0.11.1 (BUG 6): the most recent crash record, from the SAME
+            // persisted store the tail reads — shown at the TOP of the report.
+            lastCrash = runCatching { s.lastCrashLine() }.getOrNull(),
         )
     }
 

@@ -4,11 +4,12 @@ package com.onevideog.editor.diag
  * Builds the clipboard diagnostic report (pure JVM, unit-tested).
  *
  * Contains only sanitized material: app/device identity, diagnostics state,
- * bounded recent log lines (already redacted at write time), operation
- * summaries with correlation ids, the last known export state (including an
- * interrupted-export marker when present), and a short instruction block for
- * the developer. No keystore data, tokens, media contents or unredacted
- * paths are ever passed in by the callers.
+ * the most recent crash record (v0.11.1, BUG 6 — at the TOP, right after the
+ * header), bounded recent log lines (already redacted at write time),
+ * operation summaries with correlation ids, the last known export state
+ * (including an interrupted-export marker when present), and a short
+ * instruction block for the developer. No keystore data, tokens, media
+ * contents or unredacted paths are ever passed in by the callers.
  */
 object DiagReportBuilder {
 
@@ -29,6 +30,7 @@ object DiagReportBuilder {
         lastExportState: String?,
         interruptedExport: String?,
         logLines: List<String>,
+        lastCrash: String? = null,
         maxLines: Int = MAX_LOG_LINES,
     ): String {
         val sb = StringBuilder(2048)
@@ -45,6 +47,14 @@ object DiagReportBuilder {
         if (lastWriteFailed) {
             sb.appendLine("warning=one or more log writes FAILED (storage?) — report may be incomplete")
         }
+        sb.appendLine()
+        // v0.11.1 (BUG 6 — crash-03591337): the LATEST crash goes at the TOP,
+        // right after the header — a crash id is the first thing to answer,
+        // and it used to sit buried in (or truncated out of) the 300-line
+        // chronological tail. The line is the FULL persisted record
+        // (every cause + complete sanitized stack).
+        sb.appendLine("--- Last crash (most recent crash record) ---")
+        sb.appendLine(lastCrash ?: "none recorded")
         sb.appendLine()
         sb.appendLine("--- Last known export state ---")
         sb.appendLine(lastExportState ?: "none recorded")

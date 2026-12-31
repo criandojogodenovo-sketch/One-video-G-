@@ -192,4 +192,50 @@ class DiagLogStoreTest {
         assertEquals(0, store.eventCount())
         assertFalse(store.hasRotated())
     }
+
+    // ---- v0.11.1 (BUG 6 — crash-03591337): the last-crash scan ----
+
+    private fun crashEvent(id: String, msg: String) = DiagnosticEvent(
+        epochMs = 1_000_000L,
+        severity = Severity.ERROR,
+        subsystem = "crash",
+        stage = "UNCAUGHT",
+        opId = id,
+        message = msg,
+    )
+
+    @Test
+    fun `lastCrashLine devolve o crash mais recente`() {
+        val store = DiagLogStore(tmp.newFolder())
+        store.setEnabled(true)
+        store.append(event(1))
+        store.append(crashEvent("crash-03591337", "uncaught exception on thread=main"))
+        store.append(event(2))
+        store.append(crashEvent("crash-04448822", "uncaught exception on thread=DefaultDispatcher"))
+        store.append(event(3))
+        val line = store.lastCrashLine()
+        assertTrue(line != null && line.contains("crash-04448822"))
+        // O mais recente, não o primeiro.
+        assertTrue(line != null && !line.contains("crash-03591337"))
+    }
+
+    @Test
+    fun `lastCrashLine e null sem crashes`() {
+        val store = DiagLogStore(tmp.newFolder())
+        store.setEnabled(true)
+        store.append(event(1))
+        assertEquals(null, store.lastCrashLine())
+    }
+
+    @Test
+    fun `crashes antigos alem do scan continuam visiveis se estiverem no tail`() {
+        val store = DiagLogStore(tmp.newFolder())
+        store.setEnabled(true)
+        // Muitos eventos ANTES do crash: o crash continua dentro do scan.
+        repeat(DiagLogStore.CRASH_SCAN_LINES - 2) { store.append(event(it)) }
+        store.append(crashEvent("crash-00000001", "old crash"))
+        store.append(event(4))
+        val line = store.lastCrashLine()
+        assertTrue(line != null && line.contains("crash-00000001"))
+    }
 }

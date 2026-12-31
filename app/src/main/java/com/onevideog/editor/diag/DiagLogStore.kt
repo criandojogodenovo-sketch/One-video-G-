@@ -159,6 +159,23 @@ class DiagLogStore(
         }.getOrDefault(-1L)
     }
 
+    /**
+     * v0.11.1 (BUG 6 — crash-03591337): the most recent persisted CRASH
+     * record (`subsystem=crash`), or null when none exists. Scans the same
+     * bounded combined tail [readRecentLines] reads (newest wins — the tail
+     * is oldest-first) so the clipboard report can show the last crash AT
+     * THE TOP instead of buried in (or truncated out of) the 300-line log
+     * tail. Field-safe by construction: the one-line record flattens '|'
+     * at write time ([EventFormatter]), so the split is stable.
+     */
+    fun lastCrashLine(maxLines: Int = CRASH_SCAN_LINES): String? {
+        val lines = readRecentLines(maxLines.coerceAtLeast(1))
+        return lines.lastOrNull { line ->
+            val parts = line.split(" | ")
+            parts.size > 3 && parts[1].trim() == "ERROR" && parts[2].trim() == "crash"
+        }
+    }
+
     /** Deletes every diagnostic file and resets counters. */
     fun clearAll() {
         synchronized(lock) {
@@ -211,5 +228,8 @@ class DiagLogStore(
         const val PREVIOUS_FILE = "diag-prev.log"
         const val DEFAULT_MAX_FILE_BYTES = 1L * 1024 * 1024
         const val DEFAULT_KEEP_PREVIOUS = 1
+
+        /** v0.11.1 (BUG 6): bound of the last-crash scan (report evidence). */
+        const val CRASH_SCAN_LINES = 2_000
     }
 }

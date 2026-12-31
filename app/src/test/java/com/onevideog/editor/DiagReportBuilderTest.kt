@@ -88,4 +88,61 @@ class DiagReportBuilderTest {
         assertFalse(report.contains("line 1\n")) // head was cut (tail kept)
         assertTrue(report.contains("line 500"))
     }
+
+    // ---- v0.11.1 (BUG 6 — crash-03591337): the last crash AT THE TOP ----
+
+    private val crashLine =
+        "2026-11-02 10:44:03.512 | ERROR | crash | UNCAUGHT | op=crash-03591337 | " +
+            "uncaught exception on thread=main | exc=java.lang.NullPointerException" +
+            "(?) frames[0]=com.onevideog.editor.ui.editor.ExampleKt.foo(Example.kt:42)"
+
+    @Test
+    fun `o ultimo crash aparece na seccao do topo`() {
+        val report = DiagReportBuilder.build(
+            appVersion = "0.11.1", device = "d", androidVersion = "13", sdkInt = 33,
+            enabled = true, eventCount = 10, approximateKb = 8, rotated = false,
+            lastWriteFailed = false, opSummaries = emptyList(), lastExportState = null,
+            interruptedExport = null, logLines = listOf(crashLine),
+            lastCrash = crashLine,
+        )
+        assertTrue(report.contains("--- Last crash (most recent crash record) ---"))
+        assertTrue(report.contains("crash-03591337"))
+        assertTrue(report.contains("NullPointerException"))
+        assertTrue(report.contains("Example.kt:42"))
+    }
+
+    @Test
+    fun `a seccao do crash vem ANTES do estado de exportacao e do tail`() {
+        val report = DiagReportBuilder.build(
+            appVersion = "0.11.1", device = "d", androidVersion = "13", sdkInt = 33,
+            enabled = true, eventCount = 10, approximateKb = 8, rotated = false,
+            lastWriteFailed = false, opSummaries = emptyList(),
+            lastExportState = "op=exp-abc state=DONE",
+            interruptedExport = null, logLines = listOf(crashLine),
+            lastCrash = crashLine,
+        )
+        val crashAt = report.indexOf("--- Last crash (most recent crash record) ---")
+        val exportAt = report.indexOf("--- Last known export state ---")
+        val tailAt = report.indexOf("--- Log tail")
+        assertTrue(crashAt >= 0)
+        assertTrue(crashAt < exportAt)
+        assertTrue(crashAt < tailAt)
+    }
+
+    @Test
+    fun `sem crash a seccao diz none recorded`() {
+        val report = DiagReportBuilder.build(
+            appVersion = "0.11.1", device = "d", androidVersion = "13", sdkInt = 33,
+            enabled = true, eventCount = 10, approximateKb = 8, rotated = false,
+            lastWriteFailed = false, opSummaries = emptyList(), lastExportState = null,
+            interruptedExport = null, logLines = listOf("x"),
+            lastCrash = null,
+        )
+        val crashSection = report.indexOf("--- Last crash (most recent crash record) ---")
+        assertTrue(crashSection >= 0)
+        // A linha seguinte é "none recorded".
+        assertTrue(
+            report.substring(crashSection).contains("none recorded"),
+        )
+    }
 }
