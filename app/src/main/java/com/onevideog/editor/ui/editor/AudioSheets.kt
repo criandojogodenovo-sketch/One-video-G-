@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RectangleShape
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -69,7 +69,7 @@ internal fun AudioPanel(viewModel: EditorViewModel) {
     }
 
     SheetTitle(stringResource(R.string.tools_audio))
-    Button(shape = androidx.compose.foundation.shape.RectangleShape, onClick = { picker.launch(arrayOf("audio/*")) }) {
+    Button(shape = androidx.compose.ui.graphics.RectangleShape, onClick = { picker.launch(arrayOf("audio/*")) }) {
         Icon(Icons.Filled.Add, contentDescription = null)
         Text(stringResource(R.string.editor_import_music))
     }
@@ -106,7 +106,7 @@ internal fun AudioPanel(viewModel: EditorViewModel) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                TextButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = { viewModel.removeAudioClip(clip.id) }) {
+                TextButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = { viewModel.removeAudioClip(clip.id) }) {
                     Icon(
                         Icons.Filled.Delete,
                         contentDescription = stringResource(R.string.audio_remove),
@@ -127,13 +127,13 @@ private fun AudioClipEditor(viewModel: EditorViewModel, clip: AudioClipItem) {
         color = MaterialTheme.colorScheme.onSurface,
     )
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = {
+        OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = {
             viewModel.moveAudioClip(clip.id, (clip.startMs - 100).coerceAtLeast(0))
         }) { Text("-0.1s") }
-        OutlinedButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = {
+        OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = {
             viewModel.moveAudioClip(clip.id, clip.startMs + 100)
         }) { Text("+0.1s") }
-        OutlinedButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = {
+        OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = {
             viewModel.moveAudioClip(clip.id, viewModel.ui.value.playheadMs)
         }) { Text(stringResource(R.string.audio_move_to_playhead)) }
     }
@@ -159,7 +159,7 @@ private fun AudioClipEditor(viewModel: EditorViewModel, clip: AudioClipItem) {
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
-            shape = androidx.compose.foundation.shape.RectangleShape,
+            shape = androidx.compose.ui.graphics.RectangleShape,
             onClick = {
                 viewModel.trimAudioClip(clip.id, range.start.toLong(), range.endInclusive.toLong(), null)
             },
@@ -244,7 +244,7 @@ private fun AudioClipEditor(viewModel: EditorViewModel, clip: AudioClipItem) {
             ?.let { AudioCrossfade.neighbour(it, clip) } != null
     }
     Button(
-        shape = androidx.compose.foundation.shape.RectangleShape,
+        shape = androidx.compose.ui.graphics.RectangleShape,
         onClick = { viewModel.applyAudioCrossfade(clip.id) },
         enabled = hasNeighbour,
     ) {
@@ -404,7 +404,7 @@ private fun AudioKeyframeEditor(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     OutlinedButton(
-        shape = androidx.compose.foundation.shape.RectangleShape,
+        shape = androidx.compose.ui.graphics.RectangleShape,
         onClick = {
             draft.value = emptyList()
             viewModel.setAudioKeyframes(clip.id, emptyList())

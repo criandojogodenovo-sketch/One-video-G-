@@ -1,6 +1,6 @@
 package com.onevideog.editor.ui.theme
 
-import androidx.compose.foundation.shape.RectangleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
@@ -8,6 +8,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.onevideog.editor.R
 
@@ -158,9 +159,11 @@ val OvgTypography = Typography(
 
 /** Cantos rectos — TODO o sistema (componentes M3 incluídos). */
 val OvgShapes = Shapes(
-    extraSmall = RectangleShape,
-    small = RectangleShape,
-    medium = RectangleShape,
-    large = RectangleShape,
-    extraLarge = RectangleShape,
+    // CornerBasedShape é exigido pelo Shapes do M3; RoundedCornerShape(0.dp)
+    // é o canto recto canónico (visualmente idêntico a RectangleShape).
+    extraSmall = RoundedCornerShape(0.dp),
+    small = RoundedCornerShape(0.dp),
+    medium = RoundedCornerShape(0.dp),
+    large = RoundedCornerShape(0.dp),
+    extraLarge = RoundedCornerShape(0.dp),
 )

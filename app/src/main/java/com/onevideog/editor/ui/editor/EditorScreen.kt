@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.LinearScale
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.PlayArrow
@@ -593,6 +594,9 @@ internal val TOOL_ICONS: Map<Tool, androidx.compose.ui.graphics.vector.ImageVect
     Tool.TEXT to Icons.Filled.TextFields,
     Tool.IMAGE to Icons.Filled.Photo,
     Tool.AUDIO to Icons.Filled.AudioFile,
+    // KEYFRAMES não está na barra (contextual, painel de transformação)
+    // mas mantém ícone para completude do mapa.
+    Tool.KEYFRAMES to Icons.Filled.LinearScale,
 )
 
 /**
@@ -633,7 +637,7 @@ private fun CategoryBarRow(
                 shadowOffset = 0.dp,
             ) {
                 Icon(
-                    TOOL_CATEGORY_ICONS[category],
+                    TOOL_CATEGORY_ICONS.getValue(category),
                     contentDescription = stringResource(category.labelRes),
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(16.dp),
@@ -665,7 +669,7 @@ private fun CategorySheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = androidx.compose.foundation.shape.RectangleShape,
+        shape = androidx.compose.ui.graphics.RectangleShape,
     ) {
         Column(
             modifier = Modifier

@@ -633,13 +633,13 @@ private fun ClipBlock(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(androidx.compose.foundation.shape.RectangleShape)
+                .clip(androidx.compose.ui.graphics.RectangleShape)
                 .then(
                     if (selected) {
                         Modifier.border(
                             width = 2.dp,
                             color = MaterialTheme.colorScheme.primary,
-                            shape = androidx.compose.foundation.shape.RectangleShape,
+                            shape = androidx.compose.ui.graphics.RectangleShape,
                         )
                     } else {
                         Modifier
@@ -685,7 +685,7 @@ private fun ClipBlock(
         // v0.9.4 (BUG 1): the pegs go through the pure TrimDragSession —
         // zero player seeks during the drag, ONE commit + ONE seek at the end.
         if (selected) {
-            val pegShape = androidx.compose.foundation.shape.RectangleShape
+            val pegShape = androidx.compose.ui.graphics.RectangleShape
             // Left peg: drags the clip START.
             Box(
                 modifier = Modifier
@@ -776,7 +776,7 @@ private fun ClipBlock(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .offset(y = (-22).dp)
-                        .clip(androidx.compose.foundation.shape.RectangleShape)
+                        .clip(androidx.compose.ui.graphics.RectangleShape)
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.9f))
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                 ) {

@@ -1,6 +1,8 @@
 package com.onevideog.editor.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -105,37 +107,33 @@ class ThemeSchemeTest {
 
     @Test
     fun `cantos rectos em todas as formas`() {
-        // OvgShapes expõe RectangleShape em todos os níveis — nenhum
-        // componente M3 pode voltar a arredondar cantos por defeito.
-        assertEquals(
-            androidx.compose.foundation.shape.RectangleShape,
-            OvgShapes.extraSmall,
+        // OvgShapes expõe canto 0 em todos os níveis (RoundedCornerShape(0.dp)
+        // — o Shapes do M3 exige CornerBasedShape e 0dp É o canto recto
+        // canónico) — nenhum componente M3 arredonda cantos por defeito.
+        val recto = androidx.compose.foundation.shape.RoundedCornerShape(
+            androidx.compose.ui.unit.Dp(0f)
         )
-        assertEquals(
-            androidx.compose.foundation.shape.RectangleShape,
-            OvgShapes.small,
-        )
-        assertEquals(
-            androidx.compose.foundation.shape.RectangleShape,
-            OvgShapes.medium,
-        )
-        assertEquals(
-            androidx.compose.foundation.shape.RectangleShape,
-            OvgShapes.large,
-        )
-        assertEquals(
-            androidx.compose.foundation.shape.RectangleShape,
-            OvgShapes.extraLarge,
-        )
+        assertEquals(recto, OvgShapes.extraSmall)
+        assertEquals(recto, OvgShapes.small)
+        assertEquals(recto, OvgShapes.medium)
+        assertEquals(recto, OvgShapes.large)
+        assertEquals(recto, OvgShapes.extraLarge)
     }
 
     @Test
-    fun `tipografia offline - três famílias embutidas`() {
-        // Inter Tight 800 (títulos), Noto Serif Italic (destaque),
-        // Noto Sans Mono (botões/metadata). Sem FontFamily.SansSerif nos
-        // papéis de título/label.
-        assertEquals(1, InterTight.size)
-        assertEquals(1, NotoSerifItalicFamily.size)
-        assertEquals(2, NotoSansMono.size)
+    fun `tipografia offline - três famílias nos papéis certos`() {
+        // Inter Tight 800 (títulos), Noto Sans Mono (botões/labels/meta),
+        // Noto Serif Italic (destaque); corpo fica no sistema. Pinado ao
+        // nível dos papéis — o contrato que os ecrãs usam.
+        assertEquals(InterTight, OvgTypography.displayLarge.fontFamily)
+        assertEquals(InterTight, OvgTypography.headlineMedium.fontFamily)
+        assertEquals(InterTight, OvgTypography.titleMedium.fontFamily)
+        assertEquals(NotoSansMono, OvgTypography.labelLarge.fontFamily)
+        assertEquals(NotoSansMono, OvgTypography.labelMedium.fontFamily)
+        assertEquals(NotoSansMono, OvgTypography.labelSmall.fontFamily)
+        assertEquals(NotoSansMono, OvgTypography.bodySmall.fontFamily)
+        assertEquals(FontFamily.SansSerif, OvgTypography.bodyLarge.fontFamily)
+        assertEquals(NotoSerifItalicFamily, SerifItalic.fontFamily)
+        assertEquals(FontStyle.Italic, SerifItalic.fontStyle)
     }
 }

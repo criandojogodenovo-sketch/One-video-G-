@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RectangleShape
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -130,7 +130,7 @@ internal fun OverlayEditorPanel(viewModel: EditorViewModel, kind: OverlayKind) {
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    TextButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = { viewModel.removeOverlay(overlay.id) }) {
+                    TextButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = { viewModel.removeOverlay(overlay.id) }) {
                         Icon(
                             Icons.Filled.Delete,
                             contentDescription = stringResource(R.string.overlay_remove),
@@ -198,7 +198,7 @@ private fun TextCreateSection(viewModel: EditorViewModel) {
         FilterChip(selected = italic, onClick = { italic = !italic }, label = { Text("I") })
     }
     Button(
-        shape = androidx.compose.foundation.shape.RectangleShape,
+        shape = androidx.compose.ui.graphics.RectangleShape,
         onClick = {
             viewModel.addTextOverlay(
                 text = text.trim(),
@@ -229,7 +229,7 @@ private fun ImageCreateSection(viewModel: EditorViewModel) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    Button(shape = androidx.compose.foundation.shape.RectangleShape, onClick = { picker.launch(arrayOf("image/*")) }) {
+    Button(shape = androidx.compose.ui.graphics.RectangleShape, onClick = { picker.launch(arrayOf("image/*")) }) {
         Text(stringResource(R.string.image_pick))
     }
 }
@@ -265,11 +265,11 @@ private fun OverlayDetailEditor(viewModel: EditorViewModel, overlay: OverlayItem
         TimingSection(viewModel, overlay)
         KeyframeSection(viewModel, overlay)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = { viewModel.bringOverlayToFront(overlay.id) }) {
+            OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = { viewModel.bringOverlayToFront(overlay.id) }) {
                 Icon(Icons.Filled.VerticalAlignTop, contentDescription = null)
                 Text(stringResource(R.string.overlay_front))
             }
-            OutlinedButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = { viewModel.removeOverlay(overlay.id) }) {
+            OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = { viewModel.removeOverlay(overlay.id) }) {
                 Icon(Icons.Filled.Delete, contentDescription = null)
                 Text(stringResource(R.string.overlay_remove))
             }
@@ -586,7 +586,7 @@ private fun TimingSection(viewModel: EditorViewModel, overlay: OverlayItem) {
         color = MaterialTheme.colorScheme.onSurface,
     )
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = {
+        OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = {
             viewModel.updateOverlay(overlay.id) {
                 it.copy(
                     startMs = (it.startMs - 100).coerceAtLeast(0),
@@ -594,7 +594,7 @@ private fun TimingSection(viewModel: EditorViewModel, overlay: OverlayItem) {
                 )
             }
         }) { Text("-0.1s") }
-        OutlinedButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = {
+        OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = {
             viewModel.updateOverlay(overlay.id) {
                 it.copy(
                     startMs = it.startMs + 100,
@@ -602,12 +602,12 @@ private fun TimingSection(viewModel: EditorViewModel, overlay: OverlayItem) {
                 )
             }
         }) { Text("+0.1s") }
-        OutlinedButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = {
+        OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = {
             viewModel.updateOverlay(overlay.id) {
                 it.copy(endMs = (it.endMs - 100).coerceAtLeast(it.startMs + 100))
             }
         }) { Text("-0.1s ⌐") }
-        OutlinedButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = {
+        OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = {
             viewModel.updateOverlay(overlay.id) { it.copy(endMs = it.endMs + 100) }
         }) { Text("+0.1s ⌐") }
     }
@@ -634,7 +634,7 @@ private fun KeyframeSection(viewModel: EditorViewModel, overlay: OverlayItem) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(shape = androidx.compose.foundation.shape.RectangleShape, onClick = { viewModel.addKeyframeAtPlayhead(overlay.id) }) {
+        Button(shape = androidx.compose.ui.graphics.RectangleShape, onClick = { viewModel.addKeyframeAtPlayhead(overlay.id) }) {
             Icon(Icons.Filled.Add, contentDescription = null)
             Text(stringResource(R.string.keyframe_add))
         }
@@ -643,7 +643,6 @@ private fun KeyframeSection(viewModel: EditorViewModel, overlay: OverlayItem) {
     // keyframe before/after it (pure rule in [KeyframeEditing]).
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconButton(
-            shape = androidx.compose.foundation.shape.RectangleShape,
             onClick = {
                 KeyframeEditing.previousKeyframe(overlay.keyframes, state.playheadMs)
                     ?.let { viewModel.seekTo(it.timeMs) }
@@ -663,7 +662,6 @@ private fun KeyframeSection(viewModel: EditorViewModel, overlay: OverlayItem) {
             modifier = Modifier.padding(horizontal = 4.dp),
         )
         IconButton(
-            shape = androidx.compose.foundation.shape.RectangleShape,
             onClick = {
                 KeyframeEditing.nextKeyframe(overlay.keyframes, state.playheadMs)
                     ?.let { viewModel.seekTo(it.timeMs) }
@@ -706,13 +704,13 @@ private fun KeyframeSection(viewModel: EditorViewModel, overlay: OverlayItem) {
                         .weight(1f)
                         .clickable { viewModel.seekTo(keyframe.timeMs) },
                 )
-                TextButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = {
+                TextButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = {
                     viewModel.moveKeyframe(overlay.id, keyframe.timeMs, keyframe.timeMs - 100)
                 }) { Text("-") }
-                TextButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = {
+                TextButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = {
                     viewModel.moveKeyframe(overlay.id, keyframe.timeMs, keyframe.timeMs + 100)
                 }) { Text("+") }
-                TextButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = {
+                TextButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = {
                     viewModel.removeKeyframe(overlay.id, keyframe.timeMs)
                 }) {
                     Icon(
