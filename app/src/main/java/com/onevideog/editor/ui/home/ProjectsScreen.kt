@@ -16,29 +16,26 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Videocam
@@ -59,7 +56,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -77,24 +73,13 @@ import com.onevideog.editor.editor.EditorViewModel
 import com.onevideog.editor.editor.ProjectMath
 import com.onevideog.editor.ui.common.ConfirmDialog
 import com.onevideog.editor.ui.common.TextInputDialog
-import com.onevideog.editor.ui.theme.BgDeep
-import com.onevideog.editor.ui.theme.BgElevated
-import com.onevideog.editor.ui.theme.EdgeLight
-import com.onevideog.editor.ui.theme.GlazedOrangeButton
-import com.onevideog.editor.ui.theme.GraphiteButton
 import com.onevideog.editor.ui.theme.NotoSerifItalicFamily
-import com.onevideog.editor.ui.theme.OnOrange
-import com.onevideog.editor.ui.theme.OrangeMid
 import com.onevideog.editor.ui.theme.PosterButton
 import com.onevideog.editor.ui.theme.PosterLine
 import com.onevideog.editor.ui.theme.PosterOrange
 import com.onevideog.editor.ui.theme.PosterPaperVignette
 import com.onevideog.editor.ui.theme.PosterSecondaryButton
-import com.onevideog.editor.ui.theme.TextFaint
 import com.onevideog.editor.ui.theme.clickableNoRipple
-import com.onevideog.editor.ui.theme.litEdge
-import com.onevideog.editor.ui.theme.pressScale
-import com.onevideog.editor.ui.theme.softGlow
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -111,6 +96,11 @@ import kotlinx.coroutines.withContext
  * Saiu: o logo "OG" (ovg_logo), o banner (ovg_home_banner) e a animação do
  * wordmark.
  *
+ * Barra inferior: Início | Projetos (v0.11.0). Os separadores Presets e
+ * Perfil ERAM placeholders "Em desenvolvimento" sem função real — removidos
+ * pela regra do cartaz (nenhum botão sem função). Nenhuma funcionalidade se
+ * perdeu: criar fica em NOVA COMPOSIÇÃO (Início), gerir em Projetos.
+ *
  * Todos os fluxos de projecto (criar/renomear/apagar/abrir) mantêm os
  * exactos caminhos de código e guardas anteriores:
  *  - v0.5.2 anti-duplicação: `creating` no PRIMEIRO gatilho de criação,
@@ -119,7 +109,7 @@ import kotlinx.coroutines.withContext
  *    directamente (viewModel.newProject -> onOpenProject -> editor/$id);
  *  - "Projeto vazio" mantido como acção própria no Início.
  */
-enum class HomeTab { HOME, PROJECTS, PRESETS, PROFILE }
+enum class HomeTab { HOME, PROJECTS }
 
 @Composable
 fun ProjectsScreen(
@@ -200,15 +190,12 @@ fun ProjectsScreen(
                         onRename = { renameTarget = it },
                         onDelete = { deleteTarget = it },
                     )
-                    HomeTab.PRESETS -> InDevelopmentTabContent(icon = { Icon(Icons.Filled.AutoAwesome, null) })
-                    HomeTab.PROFILE -> InDevelopmentTabContent(profile = true)
                 }
             }
 
             OvgBottomBar(
                 selected = selectedTab,
                 onSelect = { selectedTab = it },
-                onNewComposition = { if (!creating) showNewDialog = true },
             )
         }
     }
@@ -493,6 +480,7 @@ private fun RecentesHeader(count: Int, onOpen: () -> Unit) {
 
 // ------------------------------------------------------------------ Projetos
 
+/** Separador Projetos: lista numerada, separada por linhas. */
 @Composable
 private fun ProjectsTabContent(
     projects: List<OvgProject>,
@@ -503,17 +491,16 @@ private fun ProjectsTabContent(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = 18.dp, end = 18.dp, top = 14.dp, bottom = 20.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
     ) {
         item(key = "projectsTitle") {
             Text(
-                stringResource(R.string.tab_projects),
+                stringResource(R.string.tab_projects).uppercase(),
                 style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+                letterSpacing = 1.sp,
+                modifier = Modifier.padding(start = 20.dp, top = 22.dp, bottom = 4.dp),
             )
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface)
         }
         if (projects.isEmpty()) {
             item(key = "empty") {
@@ -543,15 +530,17 @@ private fun ProjectsTabContent(
                 }
             }
         } else {
-            items(projects, key = { it.id }) { project ->
-                ProjectCard(
+            itemsIndexed(projects, key = { _, p -> p.id }) { index, project ->
+                ProjectRow(
                     project = project,
                     repository = repository,
                     onOpen = { onOpenProject(project.id) },
+                    showMenu = true,
                     onRename = { onRename(project) },
                     onDelete = { onDelete(project) },
-                    showMenu = true,
+                    number = index + 1,
                 )
+                HorizontalDivider(thickness = 1.dp, color = PosterLine)
             }
         }
     }
@@ -575,8 +564,9 @@ private fun LazyListScope.recentProjectItems(
 }
 
 /**
- * v0.11.0: linha de projecto do cartaz — sem cartão, sem cantos: conteúdo +
- * hairline por baixo. Toque mínimo 64dp de altura.
+ * v0.11.0: linha de projecto do cartaz — sem cartão, sem cantos: número
+ * (mono, secundário) + miniatura + nome + metadados mono, hairline por
+ * baixo. Toque mínimo 64dp de altura.
  */
 @Composable
 private fun ProjectRow(
@@ -586,6 +576,7 @@ private fun ProjectRow(
     showMenu: Boolean,
     onRename: () -> Unit = {},
     onDelete: () -> Unit = {},
+    number: Int? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val thumbFile = remember(project.id, project.updatedAtEpochMs) {
@@ -605,6 +596,16 @@ private fun ProjectRow(
             .padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Número da lista (Projetos): 01, 02, … em mono.
+        if (number != null) {
+            Text(
+                "%02d".format(number),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(30.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+        }
         Box(
             modifier = Modifier
                 .size(width = 56.dp, height = 40.dp)
@@ -646,7 +647,7 @@ private fun ProjectRow(
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(
                         Icons.Filled.MoreVert,
-                        contentDescription = null,
+                        contentDescription = stringResource(R.string.a11y_project_options),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -679,125 +680,6 @@ private fun ProjectRow(
     }
 }
 
-/** Cartão antigo do separador Projetos (migrado para linha no commit seguinte). */
-@Composable
-private fun ProjectCard(
-    project: OvgProject,
-    repository: ProjectRepository,
-    onOpen: () -> Unit,
-    onRename: () -> Unit,
-    onDelete: () -> Unit,
-    showMenu: Boolean,
-) {
-    var menuOpen by remember { mutableStateOf(false) }
-    val thumbFile = remember(project.id, project.updatedAtEpochMs) {
-        repository.homeThumbnailFile(project.id)
-    }
-    val dateText = remember(project.updatedAtEpochMs) {
-        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
-            .format(Date(project.updatedAtEpochMs))
-    }
-    val shape = RoundedCornerShape(18.dp)
-    val interaction = remember { MutableInteractionSource() }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .pressScale(interaction, pressedScale = 0.98f)
-            .softGlow(6.dp, shape, androidx.compose.ui.graphics.Color.Black)
-            .clip(shape)
-            .background(
-                androidx.compose.ui.graphics.Brush.verticalGradient(
-                    0.0f to MaterialTheme.colorScheme.surfaceVariant,
-                    1.0f to MaterialTheme.colorScheme.surface,
-                ),
-            )
-            .litEdge(shape)
-            .clickableNoRipple(interaction, onOpen),
-    ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(width = 92.dp, height = 62.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceDim),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (thumbFile != null && thumbFile.exists()) {
-                    Thumbnail(file = thumbFile)
-                } else {
-                    Icon(
-                        Icons.Filled.Videocam,
-                        contentDescription = null,
-                        tint = EdgeLight,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    project.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                )
-                Text(
-                    stringResource(
-                        R.string.clips_and_duration,
-                        project.clips.size,
-                        formatDuration(ProjectMath.projectDurationMs(project)),
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = OrangeMid,
-                )
-                Text(
-                    dateText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (showMenu) {
-                Box {
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(
-                            Icons.Filled.MoreVert,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.rename_project)) },
-                            leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
-                            onClick = {
-                                menuOpen = false
-                                onRename()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.delete)) },
-                            leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
-                            onClick = {
-                                menuOpen = false
-                                onDelete()
-                            },
-                        )
-                    }
-                }
-            } else {
-                Icon(
-                    Icons.Filled.ChevronRight,
-                    contentDescription = null,
-                    tint = TextFaint,
-                )
-            }
-        }
-    }
-}
-
 /** Decode assíncrono da miniatura (mesmo comportamento da lista anterior). */
 @Composable
 private fun Thumbnail(file: File) {
@@ -819,139 +701,49 @@ private fun Thumbnail(file: File) {
     }
 }
 
-// ------------------------------------------------------------------ placebos
-
-/** Presets / Perfil — ecrãs placeholder honestos (removidos no commit seguinte). */
-@Composable
-private fun InDevelopmentTabContent(
-    icon: (@Composable () -> Unit)? = null,
-    profile: Boolean = false,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(72.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (profile) {
-                Icon(
-                    Icons.Filled.Person,
-                    contentDescription = null,
-                    tint = OrangeMid,
-                    modifier = Modifier.size(34.dp),
-                )
-            } else {
-                icon?.invoke()
-            }
-        }
-        Text(
-            stringResource(R.string.in_development),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(top = 20.dp),
-        )
-        Text(
-            stringResource(R.string.in_development_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-    }
-}
-
 // ------------------------------------------------------------------ bottom bar
 
-/** Barra inferior: Início | Projetos | (+) | Presets | Perfil (v0.9.2, transitória). */
+/**
+ * Barra inferior do cartaz: Início | Projetos — linha superior, fundo
+ * transparente (a vinheta passa por baixo), labels mono. O (+) central saiu:
+ * criar fica em NOVA COMPOSIÇÃO no Início (mesma guarda anti-duplicação).
+ */
 @Composable
 private fun OvgBottomBar(
     selected: HomeTab,
     onSelect: (HomeTab) -> Unit,
-    onNewComposition: () -> Unit,
 ) {
-    val barShape = RoundedCornerShape(24.dp)
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(84.dp),
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+            .navigationBarsPadding(),
     ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
-                .fillMaxWidth()
-                .height(60.dp)
-                .softGlow(10.dp, barShape, androidx.compose.ui.graphics.Color.Black)
-                .clip(barShape)
-                .background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        0.0f to MaterialTheme.colorScheme.surfaceVariant,
-                        1.0f to MaterialTheme.colorScheme.surface,
-                    ),
-                )
-                .litEdge(barShape, topAlpha = 0.26f, bottomAlpha = 0.05f),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BottomItem(
-                    icon = Icons.Filled.Home,
-                    label = stringResource(R.string.tab_home),
-                    a11y = stringResource(R.string.a11y_tab_home),
-                    selected = selected == HomeTab.HOME,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onSelect(HomeTab.HOME) },
-                )
-                BottomItem(
-                    icon = Icons.Filled.VideoLibrary,
-                    label = stringResource(R.string.tab_projects),
-                    a11y = stringResource(R.string.a11y_tab_projects),
-                    selected = selected == HomeTab.PROJECTS,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onSelect(HomeTab.PROJECTS) },
-                )
-                Spacer(Modifier.width(56.dp))
-                BottomItem(
-                    icon = Icons.Filled.AutoAwesome,
-                    label = stringResource(R.string.tab_presets),
-                    a11y = stringResource(R.string.a11y_tab_presets),
-                    selected = selected == HomeTab.PRESETS,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onSelect(HomeTab.PRESETS) },
-                )
-                BottomItem(
-                    icon = Icons.Filled.Person,
-                    label = stringResource(R.string.tab_profile),
-                    a11y = stringResource(R.string.a11y_tab_profile),
-                    selected = selected == HomeTab.PROFILE,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onSelect(HomeTab.PROFILE) },
-                )
-            }
-        }
-        // Central (+) — cria composição (mesma guarda anti-duplicação).
-        GlazedOrangeButton(
-            onClick = onNewComposition,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .offset(y = 2.dp)
-                .size(52.dp),
-            shape = CircleShape,
-            elevation = 10.dp,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-        ) {
-            Icon(
-                Icons.Filled.Add,
-                contentDescription = stringResource(R.string.a11y_tab_new),
-                tint = OnOrange,
-                modifier = Modifier.size(26.dp),
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface)
+        Row(modifier = Modifier.fillMaxWidth().height(56.dp)) {
+            BottomItem(
+                icon = Icons.Filled.Home,
+                label = stringResource(R.string.tab_home).uppercase(),
+                a11y = stringResource(R.string.a11y_tab_home),
+                selected = selected == HomeTab.HOME,
+                modifier = Modifier.weight(1f),
+                onClick = { onSelect(HomeTab.HOME) },
+            )
+            // Separador vertical entre os dois itens.
+            Box(
+                Modifier
+                    .width(1.dp)
+                    .height(32.dp)
+                    .align(Alignment.CenterVertically)
+                    .background(MaterialTheme.colorScheme.outlineVariant),
+            )
+            BottomItem(
+                icon = Icons.Filled.VideoLibrary,
+                label = stringResource(R.string.tab_projects).uppercase(),
+                a11y = stringResource(R.string.a11y_tab_projects),
+                selected = selected == HomeTab.PROJECTS,
+                modifier = Modifier.weight(1f),
+                onClick = { onSelect(HomeTab.PROJECTS) },
             )
         }
     }
@@ -966,25 +758,52 @@ private fun BottomItem(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    // Seleccionado: ícone laranja + risco laranja a topo; texto preto.
+    // Não seleccionado: tudo em secundário.
+    val tint = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
     Column(
         modifier = modifier
-            .clickableNoRipple(remember { MutableInteractionSource() }, onClick)
-            .padding(vertical = 8.dp),
+            .fillMaxHeight()
+            .clickableNoRipple(remember { MutableInteractionSource() }, onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Icon(
-            icon,
-            contentDescription = a11y,
-            tint = tint,
-            modifier = Modifier.size(22.dp),
-        )
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            color = tint,
-            modifier = Modifier.padding(top = 3.dp),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (selected) {
+                Box(
+                    Modifier
+                        .width(16.dp)
+                        .height(3.dp)
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            Icon(
+                icon,
+                contentDescription = a11y,
+                tint = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                letterSpacing = 1.2.sp,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
     }
 }
 
