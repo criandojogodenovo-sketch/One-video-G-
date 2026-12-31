@@ -1,5 +1,11 @@
 # UI Gap Audit — Flame Editor (estado actual → DESIGN_SPEC_v1)
 
+> **⚠️ OBSOLETO (2026-12-31, v0.11.0):** este audit mede o código contra o
+> tema escuro da DESIGN_SPEC **v1**, substituído pelo redesign «cartaz»
+> APROVADO pelo proprietário. O alvo canónico passou a ser
+> [`docs/DESIGN_SPEC_v1.md`](DESIGN_SPEC_v1.md) (v2 «CARTAZ»). Mantido por
+> valor histórico; NÃO usar como alvo de conformidade.
+
 **Data:** 2026-12-30 · **Base auditada:** `main` @ `5074ee0` (v0.9.4,
 versionCode 29). Onde o PR #27 (`feat/flame-editor-v0.10.0`, aberto) já muda
 algo, está assinalado.

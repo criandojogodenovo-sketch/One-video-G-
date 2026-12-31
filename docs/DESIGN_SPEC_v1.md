@@ -1,203 +1,148 @@
-# Flame Editor — Design Spec v1 (ESPECIFICAÇÃO CANÓNICA)
+# Flame Editor — Design Spec v2 «CARTAZ» (ESPECIFICAÇÃO CANÓNICA)
 
-**Estatuto:** documento VINCULATIVO. Define o **ALVO** de design (o estado final
-pretendido), **não** o estado actual do código — o estado actual e a lacuna
-entre os dois estão em [`docs/UI_GAP_AUDIT.md`](UI_GAP_AUDIT.md).
+**Estatuto:** documento VINCULATIVO. Redesign «cartaz» **APROVADO pelo
+proprietário** (prints em anexo ao pedido, 2026-12). **Substitui por
+completo o tema escuro da v1** (grafite/laranja-glazed #FF7A00) e qualquer
+trabalho F3·1 anterior. O estado do código segue este ficheiro; conflitos
+resolvem-se **a favor deste documento**.
 
-**Base de aplicação:** ecrãs Compose de Flame Editor (anteriormente "One Video
-G", repositório `One-video-G-`). Qualquer conflito entre este documento e
-outro documento ou comentário de código resolve-se **a favor deste
-documento**.
-
-**Governança de fases** (uma PR de cada vez, sempre com aprovação explícita do
-proprietário antes da seguinte):
-
-- **F3** — sistema de design: tokens + tema → hub + navegação (passo 1) →
-  workspace → timeline → inspector → export → motion.
-- **F4/F5** — funcionalidades futuras (ex.: selector de FPS, vídeo sobre
-  vídeo, Bézier/hold, máscaras, chroma, HDR, proxies). **Proibido antes da
-  fase.**
-- **F7** — desktop. **Proibido fora de fase.**
+**Base de aplicação:** ecrãs Compose do Flame Editor (repositório
+`One-video-G-`). Implementado na branch `feat/flame-poster-ui` (v0.11.0),
+um commit por ecrã: tema → Início → Projetos → Editor → folhas/diálogos/
+definições/exportação.
 
 ---
 
 ## 1. Identidade
 
-Nome visível: **Flame Editor** (pt/en, UI + APK). Identidade visual:
-grafite escuro + laranja de chama, sóbria e neutra — a cor é acento, não
-decoração.
+Nome visível: **Flame Editor** (pt/en, UI + APK). Identidade: **cartaz**
+(poster) — papel claro com tinta preta e UM acento laranja avermelhado,
+sombra sólida sem desfoque, tipografia offline forte. Duas atmosferas:
+
+- **Shell claro** (Início, Projetos, Ajustes): papel branco quente.
+- **Editor escuro** (editor, exportação): radial escuro com texto claro.
+
+A cor é acento e acção — nunca decoração.
 
 ## 2. Cores (tokens canónicos)
 
-### 2.1 Neutros (base de tudo)
-
 | Token | Valor | Uso |
 |---|---|---|
-| `background` | `#111315` | fundo dos ecrãs |
-| `surface` | `#191C20` | superfícies (barras, cartões de 1.º nível) |
-| `surfaceElevated` | `#22262B` | superfícies elevadas (sheets, painéis, menus) |
-| `border` | `#30353B` | bordas/hairlines |
+| `PosterOrange` | `#F23A12` | laranja avermelhado — acção primária, playhead, estado activo |
+| `PosterInk` | `#111010` | preto — texto sobre claro, contornos, sombra sólida |
+| `PosterPaper` | `#FAF8F5` | branco quente — fundo claro e texto sobre escuro |
+| `PosterTextSecondary` | `#4A453D` | texto secundário sobre claro |
+| `PosterLine` | `#C9C3BF` | linhas/hairlines (separadores, contornos suaves) |
+| `PosterPaperEdge` | `#E9E2DE` | borda da vinheta clara |
+| `PosterEditorTop` | `#1D1B1A` | topo do gradiente radial do editor |
+| `PosterEditorDeep` | `#050505` | fundo profundo do editor |
 
-### 2.2 Texto
+### 2.1 Fundos (UMA vinheta suave, nunca gradientes empilhados)
 
-| Token | Valor | Uso |
+- Shell claro: radial `#FFFFFF` (centro, até 45%) → `#E9E2DE`.
+- Editor escuro: radial `#1D1B1A` → `#050505`; texto `#FAF8F5`; secundário
+  `#C9C3BF`.
+
+### 2.2 Regras vinculativas do acento
+
+- **Sobre laranja o texto é SEMPRE preto** (`#111010`) — `onPrimary`.
+- **Texto laranja pequeno em fundo claro é PROIBIDO** (#F23A12 sobre papel
+  ≈ 3.6:1 < 4.5:1 — ver `WcagContrastTest`, que também documenta a razão).
+- Laranja permitido em: acção primária (com texto preto), playhead,
+  indicador seleccionado, slider/rádio/switch activos, ícones de estado.
+- Erro claro `#BA1A1A` (texto branco); erro escuro `#FFB4AB` (texto
+  `#410002`). Semânticos ≠ laranja.
+
+## 3. Tipografia (offline, licença OFL incluída na app)
+
+Três famílias embutidas em `res/font` (sem rede, sem Google Fonts, sem
+dependências novas); licenças OFL empacotadas em `assets/licenses/`:
+
+| Letra | Ficheiro | Papel |
 |---|---|---|
-| `textPrimary` | `#F4F5F6` | texto principal |
-| `textSecondary` | `#A2A8AF` | texto secundário/captions |
+| **Inter Tight 800** | `inter_tight_800.ttf` | títulos (display/headline/title) |
+| **Noto Serif Italic** | `noto_serif_italic.ttf` | destaque (ex.: «Evolui.») |
+| **Noto Sans Mono** 400+700 | `noto_sans_mono_regular.ttf`, `noto_sans_mono_bold.ttf` | botões, labels e metadados (timecodes — dígitos tabulares) |
 
-### 2.3 Acento (uso RESTRITO)
+Corpo de texto (`bodyLarge/bodyMedium`): fonte do sistema (leve, nativa por
+locale). Nada abaixo de 11 sp. Timecodes e valores que mudam em tempo real
+usam SEMPRE mono.
 
-| Token | Valor | Uso |
-|---|---|---|
-| `accent` (laranja) | `#FF6B35` | **SÓ** em: estado activo, acção primária, playhead, progresso, foco |
-| `accentHighlight` | `#FF8A50` | highlight do acento (hover/seleção suave) |
+## 4. Componentes
 
-**Regra vinculativa:** a **maioria dos botões é neutra** (surface +
-border). O laranja NÃO se espalha por decoração, gradientes de fundo, cartões
-ou texto comum. Se um elemento está laranja e não é activo/primário/playhead/
-progresso/foco, está errado.
+- **Cantos RECTOS em todo o lado** (`OvgShapes` = RectangleShape; os
+  componentes M3 recebem shape explícito quando o default é hardcoded).
+- **Botão principal** (`PosterButton`): laranja `#F23A12`, contorno preto
+  2dp, **sombra sólida deslocada 5dp SEM desfoque**; ao premir, o botão
+  «desce» para a sombra (100 ms, draw phase). Desactivado: alpha 0.4 e
+  clicks absorvidos.
+- **Botão secundário** (`PosterSecondaryButton`): transparente, contorno
+  1dp (preto no claro / branco quente no escuro); premir = «assentar» 2dp.
+- **Listas separadas por linhas** (`#C9C3BF`), sem cartões arredondados.
+- **Toque mínimo 48dp** (botões, ícones accionáveis, chips, linhas de
+  lista ≥ 52dp).
+- Diálogos: superfície com contorno 2dp + sombra sólida 6dp, entrada
+  escala+fade 220 ms.
 
-### 2.4 Semânticos
+## 5. Ícones
 
-| Token | Valor |
-|---|---|
-| `error` | `#E5484D` |
-| `success` | `#42C98A` |
-| `warning` | `#E6B85C` |
-| `info` | `#6DA9FF` |
-
-Estes quatro existem sempre que houver estado de erro/sucesso/aviso/info
-(hoje falta aviso e info — ver gap audit). Erro/sucesso/aviso/info não são
-substitutos do laranja nem vice-versa.
-
-## 3. Tipografia
-
-- **Inter embutida OFFLINE** em `res/font`, com **licença OFL incluída** no
-  APK/repositório. Sem Google Fonts, sem download, sem dependência de rede.
-- Pesos: **400 / 500 / 600 / 700**.
-- **`tnum` (tabular figures) obrigatório em timecodes e valores numéricos**
-  que mudam em tempo real (playhead, durações, bitrates, progresso) — os
-  dígitos não podem "saltar" horizontalmente.
-
-Escala (sp):
-
-| Papel | Tamanho |
-|---|---|
-| corpo | 14 |
-| secundário | 12–13 |
-| labels | ≥ 11 |
-| títulos | 20–24 |
-
-Sem tamanhos abaixo de 11 sp. Sem display gigante (34 sp+ não faz parte da
-escala).
-
-## 4. Ícones
-
-- Traço fino estilo **Lucide** (licença ISC), **convertidos em vector
-  drawables** dentro do projecto.
-- **Activos em laranja** (`#FF6B35`); inactivos em `textSecondary`/`border`.
-- **Sem dependências novas** (não se adiciona a lib `lucide` nem
-  material-icons-extended): apenas os vectors convertidos.
-
-## 5. Raios (cantos)
-
-| Elemento | Raio |
-|---|---|
-| botões | 8–10 dp |
-| inputs | 8 dp |
-| cartões | 12–14 dp |
-| painéis | 12–16 dp |
-| modais | 16–20 dp |
-
-Sem "super-círculos" nem botões pílula de 18–24 dp (estado actual — ver gap
-audit).
+Vectors Material incluídos no projecto (sem dependências novas). Activos:
+laranja ou tinta conforme o fundo; inactivos: secundário.
 
 ## 6. Motion
 
-Durações:
+Press 80–120 ms (o «descer» do PosterButton é 100 ms, draw phase apenas);
+diálogos 160–220 ms; transições de navegação 180–280 ms. Tudo barato:
+`drawBehind` + `graphicsLayer`; sem blur, sem shaders. Nunca animar no
+caminho do decode/preview/export.
 
-| Interação | Duração |
-|---|---|
-| press | 80–120 ms |
-| foco | 100–150 ms |
-| abrir painel | 180–240 ms |
-| fechar painel | 150–200 ms |
-| sheet | 220–280 ms |
-| tabs | 160–220 ms |
-| modal | 180–240 ms |
-| páginas | 250–350 ms |
+## 7. Layout Android
 
-Curvas (CubicBezierEasing):
+- Preview prioritário; timeline inferior com **contorno 1dp** e playhead
+  laranja; inspector em bottom sheet.
+- Ferramentas por **categorias** (barra): Editar / Media / Áudio / Texto /
+  Efeitos / Ajustar — cada folha lista **só funções que existem**
+  (`TOOLS_BY_CATEGORY`, garantido pelo `ToolBarCoverageTest`).
+- Retrato e paisagem 100% funcionais (branch compacta scrollável já
+  existente); **sem orientation lock**; letra do sistema grande: listas
+  scrolláveis, texto quebra, nada fixo em px.
 
-- standard: `(0.2, 0, 0, 1)`
-- enter: `(0, 0, 0, 1)`
-- exit: `(0.4, 0, 1, 1)`
+## 8. Ecrãs canónicos
 
-Regras vinculativas:
+**Início:** cabeçalho marca (bloco laranja + «FLAME EDITOR» Inter Tight
+800) + AJUSTES; faixa de borda a borda «EDITOR DE VÍDEO / OFFLINE ✦ 2026»
+entre duas linhas; título «Corta. Cria. Evolui.» («Evolui.» em Noto Serif
+Italic com risco laranja); NOVA COMPOSIÇÃO (primário); PROJETO VAZIO
+(secundário); RECENTES + VER TODOS; recentes por linhas. SEM «OG», sem
+banner, sem imagem antiga.
 
-- **Animator duration scale = 0 → SEM animações** (respeitar a opção de
-  sistema "remover animações").
-- **Nunca animar no caminho do decode/preview/export** — nenhuma animação
-  na pipeline de renderização de vídeo/áudio, só na UI de shell.
+**Projetos:** lista numerada (01, 02 … em mono), separada por linhas;
+renomear/apagar no menu da linha; barra inferior **Início | Projetos**.
+Presets e Perfil foram removidos (eram placeholders sem função — regra:
+nenhum botão sem função real).
 
-## 7. Glass (profundidade)
+**Editor:** atmosfera escura; EXPORTAR com sombra sólida; transporte com
+timecode mono; timeline com contorno e playhead laranja; ferramentas em 6
+categorias (§7); KEYFRAMES continua contextual.
 
-- **SUBTIL por defeito: pseudo-glass** = scrim translúcido + borda. **SEM
-  blur em tempo real** na renderização por omissão.
-- **Blur real só em API 31+** e **atrás de uma flag de desempenho medida no
-  dispositivo** (medida antes de activar, opt-in, reversível).
-- **Nunca sobre a timeline, o preview ou o inspector.**
+**Ajustes/Exportação/Folhas/Diálogos:** o mesmo tema — Ajustes segue o
+shell claro; exportação e folhas seguem o escuro do editor.
 
-## 8. Layout Android
+## 9. Proibido
 
-- **Preview prioritário** — o palco de pré-visualização manda no espaço.
-- **Timeline inferior.**
-- **Inspector em bottom sheet.**
-- Ferramentas **contextuais por categorias**: Media / Áudio / Texto /
-  Efeitos / Editar / Ajustar (não uma barra plana infinita).
-- **Landscape optimizado e portrait 100% funcional** via
-  **WindowSizeClass** — **sem orientation lock**.
+- Botões/tabs sem função real (placeholders «em desenvolvimento»).
+- Texto laranja pequeno sobre claro; texto ilegível (<4.5:1).
+- Cantos arredondados; sombras com desfoque; gradientes decorativos.
+- Copiar logótipo, frases, imagens ou código de kizuri-studio.me.
+- Vídeo sobre vídeo, Bézier/hold, máscaras, chroma, HDR, proxies (F4/F5),
+  desktop (F7) — **fora de fase**.
 
-## 9. Hub (ecrã inicial de projectos)
+## 10. Conformidade e testes
 
-- **Manter:** criar / renomear / apagar / recuperar (e a detecção de
-  ficheiros em falta).
-- **Acrescentar:** pesquisa; metadados no cartão de projecto (duração /
-  resolução) **quando existirem no formato** do projecto.
-- **SEM contas** — a app é offline. Sem separador "perfil" que prometa algo
-  que não existe.
-
-## 10. Export
-
-Opções **APENAS reais** (as que existem de facto no pipeline):
-
-- resolução 720p/1080p;
-- bitrate (qualidade);
-- formato;
-- destino via **SAF**;
-- progresso (com cancelamento);
-- pós-export: **abrir / partilhar / reproduzir**.
-
-Regras:
-
-- **Selector de FPS é F4 — NÃO inventar** antes da fase (a taxa segue a
-  origem e a UI diz isso).
-- **Estimativa de tamanho só se calculável** — nunca um número inventado.
-
-## 11. Proibido fora de fase
-
-Vídeo sobre vídeo, curvas Bézier/hold em ramps, máscaras, chroma, HDR,
-proxies — **F4/F5**. Desktop — **F7**. E regra geral permanente: **nenhum
-botão sem função real** (nada de tabs/separadores placeholder "em
-desenvolvimento").
-
----
-
-## 12. Conformidade
-
-- A conformidade mede-se contra este ficheiro por ecrã/componente, com
-  prova por ficheiro — o estado actual está tabelado em
-  [`docs/UI_GAP_AUDIT.md`](UI_GAP_AUDIT.md) com a fase (F3/F4/F5/F7) e o
-  risco de cada lacuna.
-- Alterações a este documento requerem PR próprio de documentação e aprovação
-  explícita; versões são datadas e numeradas (v1).
+- `ThemeSchemeTest` fixa os DOIS esquemas (todos os slots) e os tokens.
+- `WcagContrastTest` (NOVO): WCAG 2.1 — texto ≥ 4.5:1, componentes ≥ 3:1,
+  razão da proibição do laranja sobre claro documentada.
+- `ToolBarCoverageTest`: nenhuma ferramenta desaparece (categorias).
+- `LocalizationTest`: pt/en com conjuntos de chaves iguais.
+- Alterações a este documento: PR próprio de documentação; versões datadas
+  e numeradas (v2 substitui v1 em 2026-12-31).
