@@ -59,22 +59,32 @@ object ClipGlEffects {
      * produces NO effect instance (identity — no GPU cost). BLUR produces
      * exactly ONE effect (the two separable passes live inside its shader
      * program — see the class docs).
+     *
+     * v0.10.1 (PARTE 2): [previewSuspension] drops the kinds suspended from
+     * the PREVIEW only (the export calls this without it — the project keeps
+     * every effect).
      */
-    fun effectsFor(effects: List<ClipEffect>): List<Effect> {
+    fun effectsFor(
+        effects: List<ClipEffect>,
+        previewSuspension: Set<PreviewEffectFamily> = emptySet(),
+    ): List<Effect> {
         if (effects.isEmpty()) return emptyList()
         val out = mutableListOf<Effect>()
         for (clipEffect in effects.take(ClipEffectsFactory.MAX_EFFECTS_PER_CLIP)) {
             when (clipEffect.kind) {
                 EffectKind.BLUR -> {
+                    if (PreviewEffectFamily.BLUR in previewSuspension) continue
                     val sigma = ClipEffectMath.blurSigma(clipEffect.intensity)
                     if (sigma > 0f) {
                         out += GaussianBlurEffect(sigma)
                     }
                 }
                 EffectKind.VIGNETTE -> {
+                    if (PreviewEffectFamily.VIGNETTE in previewSuspension) continue
                     if (clipEffect.intensity > 0f) out += VignetteEffect(clipEffect.intensity)
                 }
                 EffectKind.SHARPEN -> {
+                    if (PreviewEffectFamily.SHARPEN in previewSuspension) continue
                     if (clipEffect.intensity > 0f) out += SharpenEffect(clipEffect.intensity)
                 }
             }
@@ -166,7 +176,19 @@ internal class BlurShaderProgram(
         val identity = GlUtil.create4x4IdentityMatrix()
         glProgram.setFloatsUniform("uTransformationMatrix", identity)
         glProgram.setFloatsUniform("uTexTransformationMatrix", identity)
-        glProgram.setFloatsUniform("u_Weights", weights)
+        // v0.10.1 (PARTE 1): the 7-tap kernel as 7 SCALAR uniforms — NOT the
+        // old setFloatsUniform("u_Weights", float[7]). Media3 1.4.1's GlProgram
+        // keys active uniforms by the name glGetActiveUniform reports, and for
+        // `uniform float u_Weights[7]` that active name is "u_Weights[0]", so
+        // the old call hit checkNotNull(uniformByName.get("u_Weights")) → NPE
+        // on the GL thread → ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED
+        // (op=pvw-d3c53b2f / pvw-516f3f89, realme RMX3624 / Mali-G57). Just
+        // renaming to "u_Weights[0]" is not enough either: Uniform.bind calls
+        // glUniform1fv(location, count=1, …), which uploads element 0 only.
+        // Each tap is its own float uniform, bound by its own scalar call.
+        for (i in 0 until ClipEffectMath.TAPS) {
+            glProgram.setFloatUniform("u_Weight$i", weights[i])
+        }
     }
 
     override fun setInputListener(inputListener: GlShaderProgram.InputListener) {

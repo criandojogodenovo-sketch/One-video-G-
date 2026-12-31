@@ -302,6 +302,14 @@
     <string name="error_effect_processing">The preview failed to process the video effects. You can reload the preview at the current position — the export keeps the full effects.</string>
     <string name="reload_preview">Reload preview</string>
     <string name="preview_gl_suspended">Preview without effects; the export still applies them.</string>
+    <string name="preview_effects_suspended">Preview without: %1$s. The export still applies every effect.</string>
+    <string name="effect_family_blur">Blur</string>
+    <string name="effect_family_vignette">Vignette</string>
+    <string name="effect_family_sharpen">Sharpen</string>
+    <string name="effect_family_curves">Curves</string>
+    <string name="effect_family_color">Colour</string>
+    <string name="effect_family_transition">Transition</string>
+    <string name="effect_family_camera">Camera</string>
     <string name="error_image_unreadable">The image could not be loaded. It may be missing, corrupted, or in a format this device cannot read. It was not added to the project.</string>
 
     <!-- Temporary diagnostics (v0.2.3) -->

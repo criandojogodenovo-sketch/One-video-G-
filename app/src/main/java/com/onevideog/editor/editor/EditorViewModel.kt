@@ -308,6 +308,11 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 withContext(Dispatchers.Main) {
                     selectTimelineClip(ClipKind.VIDEO, clip.id)
                 }
+                // v0.10.1 (PARTE 3): the import wrote only the POSTER cell —
+                // the full strip (one cell per 2 s of OUTPUT time, ramp-aware)
+                // is generated IN THE BACKGROUND through the ONE regeneration
+                // path; the revision bump refreshes the timeline as cells land.
+                regenerateThumbsAsync(projectId, listOf(clip), "IMPORT_THUMBS")
                 refreshHomeThumb()
                 DiagnosticsLogger.i(
                     MediaImporter.SUBSYSTEM, "VIDEO_IMPORT", opId,
@@ -386,12 +391,23 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 "startMs" to startMs.toString(), "endMs" to endMs.toString(),
             ),
         )
+        val projectBefore = _ui.value.project
         commitProject { project ->
             project.copy(
                 clips = TimelineLogic.withClip(project.clips, clipId) {
                     it.withTrim(startMs, endMs)
                 },
             )
+        }
+        // v0.10.1 (PARTE 3): regenerate after a peg cut — the strip's cells
+        // must show the frames of the NEW window (the sweep inside
+        // generateThumbnails removes the stale tail first). The drag itself
+        // only moved the strip's live geometry; the commit lands the frames.
+        val pid = projectBefore?.id ?: currentProjectId()
+        if (pid != null) {
+            _ui.value.project?.clips?.firstOrNull { it.id == clipId }?.let {
+                regenerateThumbsAsync(pid, listOf(it), "TRIM_THUMBS")
+            }
         }
     }
 

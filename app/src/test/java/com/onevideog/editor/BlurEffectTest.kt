@@ -1,6 +1,7 @@
 package com.onevideog.editor.editor
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,7 +40,18 @@ class BlurEffectTest {
         assertTrue(code.contains("gl_FragColor"))
         // The separable uniforms the glue fills.
         assertTrue(code.contains("u_TexelStep"))
-        assertTrue(code.contains("u_Weights[7]"))
+        // v0.10.1 (PARTE 1): the kernel is 7 SCALAR uniforms — the old
+        // `u_Weights[7]` array was the realme RMX3624 crash itself (Media3
+        // 1.4.1 GlProgram binds the ACTIVE name "u_Weights[0]", so
+        // setFloatsUniform("u_Weights") NPE'd on the GL thread). This
+        // assertion is the ONLY change to this test — it pinned the broken
+        // shader; the owner's PARTE 1 instruction explicitly allows fixing
+        // exactly this test.
+        for (i in 0 until ClipEffectMath.TAPS) {
+            assertTrue("shader must declare scalar u_Weight$i", code.contains("u_Weight$i"))
+        }
+        assertFalse(code.contains("u_Weights"))
+        assertFalse(code.contains("["))
     }
 
     @Test

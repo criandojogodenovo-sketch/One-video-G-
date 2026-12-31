@@ -144,7 +144,9 @@ object DiagnosticsLogger {
         message: String,
         throwable: Throwable? = null,
         meta: List<Pair<String, String>> = emptyList(),
-    ) = log(Severity.WARN, subsystem, stage, opId, message, meta, throwable)
+        /** v0.10.1 (PARTE 4): render every cause with its full stack. */
+        fullStack: Boolean = false,
+    ) = log(Severity.WARN, subsystem, stage, opId, message, meta, throwable, fullStack)
 
     fun e(
         subsystem: String,
@@ -153,7 +155,9 @@ object DiagnosticsLogger {
         message: String,
         throwable: Throwable? = null,
         meta: List<Pair<String, String>> = emptyList(),
-    ) = log(Severity.ERROR, subsystem, stage, opId, message, meta, throwable)
+        /** v0.10.1 (PARTE 4): render every cause with its full stack. */
+        fullStack: Boolean = false,
+    ) = log(Severity.ERROR, subsystem, stage, opId, message, meta, throwable, fullStack)
 
     /** Full-form logging call (metadata included). */
     fun log(
@@ -164,6 +168,8 @@ object DiagnosticsLogger {
         message: String?,
         meta: List<Pair<String, String>> = emptyList(),
         throwable: Throwable? = null,
+        /** v0.10.1 (PARTE 4): render every cause with its full stack. */
+        fullStack: Boolean = false,
     ) {
         if (!_enabled.value) return
         val event = DiagnosticEvent(
@@ -175,6 +181,7 @@ object DiagnosticsLogger {
             message = message,
             meta = meta,
             throwable = throwable,
+            fullStack = fullStack,
         )
         var dropped = false
         synchronized(lock) {
@@ -277,6 +284,10 @@ object DiagnosticsLogger {
                     opId = OpRegistry.newOpId("crash", SystemClock.uptimeMillis()),
                     message = "uncaught exception on thread=${thread?.name ?: "?"}",
                     throwable = throwable,
+                    // v0.10.1 (PARTE 4): app crashes (uncaught exceptions)
+                    // carry EVERY cause with the full stack — the crash site
+                    // must be identifiable from the device report alone.
+                    fullStack = true,
                 ),
             )
         }

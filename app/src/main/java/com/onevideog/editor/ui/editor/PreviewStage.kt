@@ -25,11 +25,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import com.onevideog.editor.R
 import com.onevideog.editor.data.OverlayTransform
 import com.onevideog.editor.data.ProjectAspect
@@ -46,7 +50,10 @@ import com.onevideog.editor.editor.OverlayLayout
 import com.onevideog.editor.editor.PlaybackErrorInfo
 import com.onevideog.editor.editor.PlaybackErrorPolicy
 import com.onevideog.editor.editor.PlayheadGate
+import com.onevideog.editor.editor.PreviewEffectFamily
+import com.onevideog.editor.editor.PreviewEffectSuspension
 import com.onevideog.editor.editor.PreviewProcessingPolicy
+import com.onevideog.editor.editor.PreviewRebuildPolicy
 import com.onevideog.editor.editor.PreviewRecoveryBudget
 import com.onevideog.editor.editor.ProjectMath
 import com.onevideog.editor.editor.SpeedRampPlanner
@@ -161,12 +168,23 @@ fun PreviewStage(viewModel: EditorViewModel) {
     // detach the TextureView; the GL effects pipeline re-init on a Unisoc
     // T612 can exceed 2 s, which produced the reported
     // ExoTimeoutException("Detaching surface timed out.") via onPlayerError.
-    val player = remember {
+    //
+    // v0.10.1 (PARTE 2): the player is COMPOSE STATE, not a remember-fixed
+    // instance — a wedged pipeline (owner evidence 10:22:00 / 10:22:33:
+    // consecutive curves/camera edits leave the player in BUFFERING forever)
+    // is recovered by RECREATING the player: a fresh instance, the effects
+    // attached BEFORE prepare, at the SAME video instant. The old instance is
+    // released through the guarded rc.2 BUG C teardown sequence.
+    var playerViewRef by remember {
+        mutableStateOf<androidx.media3.ui.PlayerView?>(null)
+    }
+    val buildPlayer: () -> ExoPlayer = {
         ExoPlayer.Builder(context)
             .setDetachSurfaceTimeoutMs(10_000)
             .build()
             .apply { repeatMode = Player.REPEAT_MODE_OFF }
     }
+    var player by remember { mutableStateOf(buildPlayer()) }
     // One preview correlation id per composition instance: every effect
     // rebuild / player error / activation event of this session shares it.
     val previewOpId = remember { OpRegistry.newOpId("pvw") }
@@ -188,11 +206,15 @@ fun PreviewStage(viewModel: EditorViewModel) {
             // surface and no longer blocks on the GL pipeline re-init.
             // Android-only (surface/thread plumbing) — NÃO TESTADO em JVM,
             // verificado no dispositivo em rc.2.
-            runCatching { player.playWhenReady = false }
-            runCatching { player.clearVideoSurface() }
-            runCatching { player.stop() }
+            // v0.10.1 (PARTE 2): the delegated `player` reads the CURRENT
+            // instance — a recreated session releases its LAST player here.
+            val toRelease = player
+            runCatching { toRelease.playWhenReady = false }
+            playerViewRef?.let { runCatching { it.player = null } }
+            runCatching { toRelease.clearVideoSurface() }
+            runCatching { toRelease.stop() }
             try {
-                player.release()
+                toRelease.release()
             } catch (t: Throwable) {
                 DiagnosticsLogger.e(
                     "playback", "PLAYER_RELEASE", previewOpId,
@@ -268,16 +290,36 @@ fun PreviewStage(viewModel: EditorViewModel) {
     var attachedEffects by remember {
         mutableStateOf<List<androidx.media3.common.Effect>?>(null)
     }
-    // v0.9.1 (BUG A — graceful degradation): true once this device proved it
-    // cannot PROCESS the full effect chain (VIDEO_FRAME_PROCESSING_FAILED
-    // persisting past the bounded recovery). The preview falls back to the
-    // degraded list (speed + Presentation — timing and geometry kept) with
-    // an honest banner; the EXPORT keeps the full effects (untouched path).
-    var glEffectsSuspended by remember { mutableStateOf(false) }
+    // v0.10.1 (PARTE 2): the per-effect PREVIEW suspension — replaces the
+    // v0.9.1 whole-chain glEffectsSuspended. A repeat processing failure
+    // suspends ONLY the family the exception points to (stack frames name the
+    // app's shader programs), or the next family of the deterministic
+    // fallback order when the culprit is unknown. The PROJECT is never
+    // touched (the export list is always the full one); speed/Presentation
+    // (timing + geometry) are never suspended.
+    val effectSuspension = remember { PreviewEffectSuspension() }
+    var suspendedFamilies by remember {
+        mutableStateOf<Set<PreviewEffectFamily>>(emptySet())
+    }
+    // Forward reference holder: the (later-declared) recreate function is
+    // invoked from the player listener; Kotlin locals need this one hop.
+    val recreateHook = remember {
+        mutableStateOf<(
+            (
+                com.onevideog.editor.data.Clip,
+                List<androidx.media3.common.Effect>,
+                Long, Long, Boolean, String,
+                ) -> Unit
+            )?>(null)
+    }
+
     // Keep the icon/state and the player in lock-step: STATE_ENDED and decode
     // errors flip `isPlaying` off so the UI never shows a phantom "playing".
-    DisposableEffect(player) {
-        val listener = object : Player.Listener {
+    // v0.10.1 (PARTE 2): the listener is a remembered OBJECT so a recreated
+    // player can register it IMMEDIATELY (before the recomposition runs the
+    // DisposableEffect below) — errors in that window are not lost.
+    val playerListener = remember {
+        object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 // v0.5.9 (PONTO C): publish the state for the overlay gate.
                 playerState = playbackState
@@ -314,7 +356,11 @@ fun PreviewStage(viewModel: EditorViewModel) {
                     return
                 }
                 if (size.width <= 0 || size.height <= 0) {
-                    val videoEnd = ProjectMath.videoDurationMs(project.clips)
+                    // v0.10.1 (PARTE 2): read the CURRENT project through the
+                    // `state` delegate — the remembered listener outlives the
+                    // composition that created it.
+                    val clips = state.project?.clips ?: emptyList()
+                    val videoEnd = ProjectMath.videoDurationMs(clips)
                     DiagnosticsLogger.d(
                         "preview", "PREVIEW_RENDER", previewOpId,
                         "no video track geometry for this item (video=none)",
@@ -324,7 +370,7 @@ fun PreviewStage(viewModel: EditorViewModel) {
                             "playheadMs" to state.playheadMs.toString(),
                             "videoEndMs" to videoEnd.toString(),
                             "playheadInsideVideo" to
-                                (state.playheadMs < videoEnd && project.clips.isNotEmpty())
+                                (state.playheadMs < videoEnd && clips.isNotEmpty())
                                     .toString(),
                         ),
                     )
@@ -348,6 +394,10 @@ fun PreviewStage(viewModel: EditorViewModel) {
                     "preview player error",
                     throwable = error,
                     meta = listOf("code" to error.errorCodeName),
+                    // v0.10.1 (PARTE 4): the full stack of EVERY cause — the
+                    // device reports must identify the failing GL program
+                    // without a debugger attached.
+                    fullStack = true,
                 )
                 val isProcessingError =
                     PlaybackErrorPolicy.classify(error.errorCode) ==
@@ -385,7 +435,7 @@ fun PreviewStage(viewModel: EditorViewModel) {
 
                 // v0.9.3 policy decision (BEFORE surfacing any dialog):
                 //  - processing family: the 1st failure gets ONE quick retry;
-                //    the REPEAT suspends the preview GL effects immediately;
+                //    the REPEAT suspends the failing preview effects immediately;
                 //  - a TIMEOUT while a processing fault is suspected (the
                 //    recovery churn of the poisoned pipeline — the device
                 //    report's "Detaching surface timed out") suspends too;
@@ -393,44 +443,64 @@ fun PreviewStage(viewModel: EditorViewModel) {
                 val isTimeout =
                     error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT
                 val suspendNow = when {
-                    glEffectsSuspended -> false
+                    suspendedFamilies.size >= PreviewEffectFamily.values().size -> false
                     isProcessingError -> processingPolicy.onProcessingError()
                     isTimeout && processingPolicy.hasProcessingFault ->
                         processingPolicy.onTimeoutDuringProcessingFault()
                     else -> false
                 }
 
-                // v0.9.1/v0.9.3 (BUG A — graceful degradation): a device that
-                // keeps failing to PROCESS the effect chain gets an honest
-                // fallback instead of a dead editor. On the REPEAT failure
-                // (no more same-config retries — the v0.9.2 report burned the
-                // whole budget on a poisoned chain) drop the heavy GL effects
-                // from the PREVIEW list (speed + Presentation stay: timing +
-                // geometry), revive the player with it and show the banner.
-                // The export keeps the full effects — the banner says exactly
-                // that (PARITY.md).
+                // v0.10.1 (PARTE 2 — per-effect degradation, replaces the
+                // v0.9.1 whole-chain suspension): on the REPEAT failure,
+                // suspend ONLY the family the exception points at (its stack
+                // frames name this app's shader programs), or the next
+                // family of the deterministic fallback order when the culprit
+                // is unknown — and revive the preview with a FRESH player
+                // that attaches the reduced list BEFORE prepare, at the SAME
+                // video instant (never a re-apply on the instance that just
+                // failed). The project is never touched — the export keeps
+                // every effect (PARITY.md), and the banner names what the
+                // preview dropped.
                 if (suspendNow) {
                     val ui = viewModel.ui.value
                     val proj = ui.project
                     val index = proj?.let { TimelineLogic.clipIndexAt(it.clips, ui.playheadMs) } ?: -1
                     val clip = proj?.clips?.getOrNull(index)
                     if (proj != null && clip != null) {
-                        glEffectsSuspended = true
-                        val degraded = DiagContext.withOp(previewOpId) {
-                            ClipEffectsFactory.degradedPreviewEffects(proj, clip)
+                        val families = effectSuspension.onProcessingFailure(error)
+                        suspendedFamilies = families
+                        val clipStartMs = TimelineLogic.clipStartMs(proj.clips, index)
+                        val partial = DiagContext.withOp(previewOpId) {
+                            ClipEffectsFactory.effectsFor(
+                                context = context,
+                                project = proj,
+                                clip = clip,
+                                clipStartMs = clipStartMs,
+                                forPreview = true,
+                                previewSuspension = families,
+                            )
                         }
-                        lastEffects = degraded
-                        attachedEffects = null
+                        lastEffects = partial
+                        attachedEffects = partial
                         runCatching {
-                            reprepareAtPlayhead(proj.clips, clip, index, ui.playheadMs)
+                            recreateHook.value?.invoke(
+                                clip, partial, ui.playheadMs, clipStartMs,
+                                /* wasPlaying = */ false,
+                                "processing-fault-repeat",
+                            )
                         }.onSuccess {
                             processingPolicy.onPipelineProven()
                             DiagnosticsLogger.w(
-                                "playback", "PREVIEW_GL_SUSPENDED", previewOpId,
-                                "preview effects suspended after a repeated processing " +
-                                    "failure; preview continues without them, export intact",
+                                "playback", "PREVIEW_EFFECT_SUSPENDED", previewOpId,
+                                "preview-only suspension of failing effect families; " +
+                                    "player recreated with the reduced list, export intact",
                                 meta = listOf(
                                     "code" to error.errorCodeName,
+                                    "families" to families.joinToString(","),
+                                    "culprit" to (
+                                        com.onevideog.editor.editor.PreviewEffectFamilies
+                                            .culpritFromThrowable(error)?.name ?: "unknown"
+                                        ),
                                     "playheadMs" to ui.playheadMs.toString(),
                                     "clip" to DiagSanitizer.fingerprint(clip.id),
                                 ),
@@ -439,7 +509,7 @@ fun PreviewStage(viewModel: EditorViewModel) {
                         }.onFailure { t ->
                             DiagnosticsLogger.e(
                                 "playback", "PREVIEW_GL_SUSPEND_FAILED", previewOpId,
-                                "degraded preview re-prepare threw",
+                                "reduced-preview player recreation threw",
                                 t,
                                 meta = listOf("code" to error.errorCodeName),
                             )
@@ -511,8 +581,122 @@ fun PreviewStage(viewModel: EditorViewModel) {
                 }
             }
         }
-        player.addListener(listener)
-        onDispose { player.removeListener(listener) }
+    }
+    // v0.10.1 (PARTE 2): remove-then-add is idempotent — a player recreated
+    // mid-session already registered this listener (see recreate below); the
+    // effect re-run can never double-register it.
+    DisposableEffect(player) {
+        player.removeListener(playerListener)
+        player.addListener(playerListener)
+        onDispose { player.removeListener(playerListener) }
+    }
+
+    // v0.10.1 (PARTE 2): THE player recreation — the recovery for a WEDGED
+    // pipeline. A fresh ExoPlayer (same builder profile), the effect list
+    // attached BEFORE prepare (the Media3 contract), at the SAME video
+    // instant; the old instance goes through the guarded rc.2 BUG C teardown
+    // sequence. Pure plumbing — the DECISION is PreviewRebuildPolicy.
+    fun recreatePlayerWithEffects(
+        clip: com.onevideog.editor.data.Clip,
+        effects: List<androidx.media3.common.Effect>,
+        playheadMs: Long,
+        clipStartMs: Long,
+        wasPlaying: Boolean,
+        reason: String,
+    ) {
+        val old = player
+        DiagnosticsLogger.i(
+            "playback", "PREVIEW_PLAYER_RECREATED", previewOpId,
+            "wedged player replaced: fresh instance, effects BEFORE prepare, same instant",
+            meta = listOf(
+                "reason" to reason,
+                "clip" to DiagSanitizer.fingerprint(clip.id),
+                "playheadMs" to playheadMs.toString(),
+                "effects" to effects.size.toString(),
+                "oldState" to playbackStateName(old.playbackState),
+                "suspended" to suspendedFamilies.joinToString(","),
+            ),
+        )
+        // The guarded rc.2 BUG C teardown order for the old instance.
+        runCatching { old.playWhenReady = false }
+        playerViewRef?.let { runCatching { it.player = null } }
+        runCatching { old.clearVideoSurface() }
+        runCatching { old.stop() }
+        try {
+            old.release()
+        } catch (t: Throwable) {
+            DiagnosticsLogger.e(
+                "playback", "PLAYER_RELEASE", previewOpId,
+                "old-player release threw during recreation (background release)",
+                t,
+            )
+        }
+        // Fresh instance, listener registered IMMEDIATELY (before the
+        // recomposition rebinds the view — errors in that window are kept),
+        // effects BEFORE prepare, at the same video instant.
+        val fresh = buildPlayer()
+        fresh.addListener(playerListener)
+        player = fresh
+        loadedClipId = clip.id
+        fresh.setVideoEffects(effects)
+        attachedEffects = effects
+        lastEffects = effects
+        val localMs = ProjectMath.projectToItemLocalMs(
+            clip,
+            (playheadMs - clipStartMs).coerceAtLeast(0),
+        )
+        fresh.setMediaItem(
+            mediaItemFor(clip),
+            localMs.coerceAtMost(clip.effectiveDurationMs),
+        )
+        fresh.setPlaybackSpeed(rampAwareSpeed(clip, playheadMs, clipStartMs))
+        fresh.prepare()
+        fresh.playWhenReady = wasPlaying
+    }
+    // The forward reference the player listener uses to reach this function.
+    recreateHook.value = { clip, effects, playheadMs, clipStartMs, wasPlaying, reason ->
+        recreatePlayerWithEffects(clip, effects, playheadMs, clipStartMs, wasPlaying, reason)
+    }
+
+    // v0.10.1 (PARTE 2 — "Detaching surface timed out", pvw-4d8cd7f1 /
+    // pvw-516f3f89): handle SECOND PLANO (background) and the return to the
+    // screen. ON_STOP arrives BEFORE the system destroys the PlayerView
+    // surface — pausing and unbinding the surface THERE (the rc.2 BUG C
+    // teardown order) means surfaceDestroyed finds nothing to detach, so the
+    // blocking detach (ExoPlayerImpl.setVideoOutputInternal, bounded by
+    // detachSurfaceTimeoutMs) cannot fire as a TIMEOUT error on a pipeline
+    // that is mid-processing in the background. ON_START re-binds the view.
+    // Android-only (surface/thread plumbing) — NÃO TESTADO em JVM.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, player) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    DiagnosticsLogger.i(
+                        "playback", "PREVIEW_BACKGROUND", previewOpId,
+                        "app backgrounded: paused and unbound the video surface before " +
+                            "surfaceDestroyed",
+                        meta = listOf(
+                            "playerState" to playbackStateName(player.playbackState),
+                            "suspended" to suspendedFamilies.joinToString(","),
+                        ),
+                    )
+                    runCatching { player.playWhenReady = false }
+                    playerViewRef?.let { runCatching { it.player = null } }
+                    runCatching { player.clearVideoSurface() }
+                }
+                Lifecycle.Event.ON_START -> {
+                    DiagnosticsLogger.i(
+                        "playback", "PREVIEW_FOREGROUND", previewOpId,
+                        "app returned: video surface re-bound",
+                    )
+                    playerViewRef?.let { runCatching { it.player = player } }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // v0.9.1 (BUG B): the error dialog's "Recarregar pré-visualização"
@@ -526,6 +710,11 @@ fun PreviewStage(viewModel: EditorViewModel) {
             // v0.9.3: a manual reload is an explicit fresh start — the
             // processing-fault stretch resets with the budget.
             processingPolicy.onPipelineProven()
+            // v0.10.1 (PARTE 2): a manual reload also re-arms the PREVIEW
+            // effect suspension — the user explicitly re-enters the loop, so
+            // the full list gets another chance.
+            effectSuspension.onManualReload()
+            suspendedFamilies = emptySet()
             val ui = viewModel.ui.value
             val proj = ui.project ?: return@collect
             val index = TimelineLogic.clipIndexAt(proj.clips, ui.playheadMs)
@@ -610,15 +799,19 @@ fun PreviewStage(viewModel: EditorViewModel) {
     //  3. the debounce is a suspension point: a newer revision cancels this
     //     coroutine (LaunchedEffect key change) and applies instead — two
     //     rebuilds can never run in parallel, the last one wins.
-    //  4. v0.9.3 (READY gate): a same-clip rebuild NEVER re-attaches while
-    //     the player is still BUFFERING (the v0.9.2 report: every
-    //     PREVIEW_RENDER showed video=none — the effect list was re-attached
-    //     against a pipeline without video geometry). The rebuild waits for
-    //     READY (bounded 2.5 s); a newer revision cancels the wait and takes
-    //     over. First attach / clip change stays immediate (no debounce) so
-    //     the fresh list is always set BEFORE the media-load effect prepares
-    //     the item (the Media3 contract).
-    LaunchedEffect(effectsRevision) {
+    //  4. v0.10.1 (PARTE 2 — replaces the rc.2 READY gate): a same-clip
+    //     rebuild NEVER re-attaches against a BUFFERING player. It waits a
+    //     bounded [PreviewRebuildPolicy.BUFFERING_WAIT_MS]; if the player
+    //     never left BUFFERING it is WEDGED — the rebuild RECREATES the
+    //     player with the effects attached BEFORE prepare at the SAME video
+    //     instant (PreviewRebuildPolicy.actionFor), instead of the rc.2
+    //     behaviour of re-applying on the wedged player anyway. First attach /
+    //     clip change stays immediate (no debounce, no gate) so the fresh
+    //     list is always set BEFORE the media-load effect prepares the item
+    //     (the Media3 contract). The rc.2 SURFACE GATE and FIRST-LOAD LATCH
+    //     (BUG A gates) are REMOVED — no proven effect, and the root cause
+    //     they aimed at was the PARTE 1 uniform NPE, now fixed at the source.
+    LaunchedEffect(effectsRevision, player) {
         val clip = currentClip ?: return@LaunchedEffect
         if (lastAppliedRevision == effectsRevision) return@LaunchedEffect
         if (effectsRevision != latestSeenRevision) {
@@ -638,16 +831,17 @@ fun PreviewStage(viewModel: EditorViewModel) {
         if (sameClipRebuild) {
             delay(300)
             if (!isActive) return@LaunchedEffect
-            // v0.9.3 (READY gate): never re-attach against a still-loading
-            // pipeline. setVideoEffects + setMediaItem while the decoder is
-            // BUFFERING is exactly the churn sequence pinned on the
-            // processing failures. Bounded wait — a wedged prepare must not
-            // eat the revision forever (the error path recovers it).
-            if (player.playbackState == Player.STATE_BUFFERING) {
+            // v0.10.1 (PARTE 2): bounded wait for the BUFFERING gate — then
+            // the PreviewRebuildPolicy decision: never re-apply effects on a
+            // player that never became READY; recreate it instead.
+            if (PreviewRebuildPolicy.actionFor(player.playbackState) ==
+                PreviewRebuildPolicy.Action.RECREATE_PLAYER
+            ) {
                 val waitStartMs = android.os.SystemClock.elapsedRealtime()
                 while (
-                    player.playbackState == Player.STATE_BUFFERING &&
-                    android.os.SystemClock.elapsedRealtime() - waitStartMs < 2_500L
+                    PreviewRebuildPolicy.isStillWedged(player.playbackState) &&
+                    android.os.SystemClock.elapsedRealtime() - waitStartMs <
+                        PreviewRebuildPolicy.BUFFERING_WAIT_MS
                 ) {
                     delay(50)
                     if (!isActive) return@LaunchedEffect
@@ -662,55 +856,43 @@ fun PreviewStage(viewModel: EditorViewModel) {
                                 .toString(),
                     ),
                 )
-            }
-        } else {
-            // v0.10.0 (BUG A — owner reproduction op=pvw-d3c53b2f: project
-            // com Desfoque -> sair -> reabrir -> NPE wrapped as
-            // ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED): the FIRST attach of
-            // the saved effect list ran before the PlayerView surface was
-            // attached/laid out — the GL pipeline initialises with no video
-            // output on the affected device class. The first attach now waits
-            // (bounded 2.5 s) for the surface gate — the same READY-gate
-            // family the v0.9.3 same-clip rebuilds use. Android-only (surface
-            // plumbing) — NÃO TESTADO em JVM, verificado no rc.2.
-            if (surfaceSize.first <= 0 || surfaceSize.second <= 0) {
-                val surfaceStartMs = android.os.SystemClock.elapsedRealtime()
-                while (
-                    surfaceSize.first <= 0 && surfaceSize.second <= 0 &&
-                    android.os.SystemClock.elapsedRealtime() - surfaceStartMs < 2_500L
-                ) {
-                    delay(50)
-                    if (!isActive) return@LaunchedEffect
+                if (PreviewRebuildPolicy.isStillWedged(player.playbackState)) {
+                    // WEDGED: recreate the player — effects BEFORE prepare, at
+                    // the same video instant; the same revision is APPLIED to
+                    // the fresh instance (marked applied below).
+                    val effects = DiagContext.withOp(previewOpId) {
+                        ClipEffectsFactory.effectsFor(
+                            context = context,
+                            project = project,
+                            clip = clip,
+                            clipStartMs = clipStart,
+                            forPreview = true,
+                            previewSuspension = suspendedFamilies,
+                        )
+                    }
+                    val wasPlaying = player.playWhenReady
+                    recreatePlayerWithEffects(
+                        clip, effects,
+                        state.playheadMs, clipStart, wasPlaying,
+                        "buffering-wedged-rebuild",
+                    )
+                    lastAppliedRevision = effectsRevision
+                    return@LaunchedEffect
                 }
-                DiagnosticsLogger.d(
-                    "preview", "PREVIEW_SURFACE_GATE", previewOpId,
-                    "first effect attach waited for the player surface (BUG A gate)",
-                    meta = listOf(
-                        "surfaceW" to surfaceSize.first.toString(),
-                        "surfaceH" to surfaceSize.second.toString(),
-                        "waitedMs" to
-                            (android.os.SystemClock.elapsedRealtime() - surfaceStartMs)
-                                .toString(),
-                        "playerState" to playbackStateName(player.playbackState),
-                    ),
-                )
             }
         }
         val effects = DiagContext.withOp(previewOpId) {
-            if (glEffectsSuspended) {
-                // v0.9.1 (BUG A): while GL effects are suspended on this
-                // device, every rebuild keeps the degraded list — a rebuilt
-                // full list would bring the poison chain straight back.
-                ClipEffectsFactory.degradedPreviewEffects(project, clip)
-            } else {
-                ClipEffectsFactory.effectsFor(
-                    context = context,
-                    project = project,
-                    clip = clip,
-                    clipStartMs = clipStart,
-                    forPreview = true,
-                )
-            }
+            ClipEffectsFactory.effectsFor(
+                context = context,
+                project = project,
+                clip = clip,
+                clipStartMs = clipStart,
+                forPreview = true,
+                // v0.10.1 (PARTE 2): the preview-only suspension set — empty
+                // on a healthy session (the full list), families dropped only
+                // after a repeated processing failure named them.
+                previewSuspension = suspendedFamilies,
+            )
         }
         val wasPlaying = player.playWhenReady
         if (sameClipRebuild) {
@@ -751,7 +933,7 @@ fun PreviewStage(viewModel: EditorViewModel) {
         lastAppliedRevision = effectsRevision
     }
 
-    LaunchedEffect(currentClip?.id, viewModel.seekToken.collectAsState().value) {
+    LaunchedEffect(currentClip?.id, viewModel.seekToken.collectAsState().value, player) {
         if (currentClip == null) {
             player.stop()
             loadedClipId = null
@@ -786,34 +968,13 @@ fun PreviewStage(viewModel: EditorViewModel) {
             player.seekTo(localMs.coerceAtMost(currentClip.effectiveDurationMs))
             player.playWhenReady = state.isPlaying
         } else {
-            // v0.10.0 (BUG A — op=pvw-d3c53b2f): the FIRST prepare of a clip
-            // must not race the (surface-gated) first effect attach — the
-            // Media3 contract requires setVideoEffects BEFORE prepare for the
-            // first item. Bounded latch on the applied revision (5 s — wider
-            // than the 2.5 s surface gate so the attach always wins); on a
-            // bounded timeout the prepare proceeds anyway (the degraded path
-            // recovers the ordering at the next rebuild).
-            if (lastAppliedRevision != effectsRevision) {
-                val latchStartMs = android.os.SystemClock.elapsedRealtime()
-                while (
-                    lastAppliedRevision != effectsRevision &&
-                    android.os.SystemClock.elapsedRealtime() - latchStartMs < 5_000L
-                ) {
-                    delay(50)
-                    if (!isActive) return@LaunchedEffect
-                }
-                DiagnosticsLogger.d(
-                    "preview", "PREVIEW_FIRST_LOAD_LATCH", previewOpId,
-                    "first load waited for the gated effect attach (BUG A ordering)",
-                    meta = listOf(
-                        "revision" to effectsRevision.toString(),
-                        "applied" to lastAppliedRevision.toString(),
-                        "waitedMs" to
-                            (android.os.SystemClock.elapsedRealtime() - latchStartMs)
-                                .toString(),
-                    ),
-                )
-            }
+            // v0.10.1 (PARTE 2): the rc.2 FIRST-LOAD LATCH (5 s wait for the
+            // gated attach) is REMOVED — no proven effect, and the surface
+            // gate it compensated for is gone too. The attach-before-prepare
+            // ordering now holds by construction: the attach effect above is
+            // declared FIRST and its first-load path has no suspension point
+            // (no debounce, no gate), so it completes synchronously before
+            // this effect's coroutine starts (single-threaded applier).
             player.setMediaItem(
                 mediaItemFor(currentClip),
                 localMs.coerceAtMost(currentClip.effectiveDurationMs),
@@ -834,7 +995,7 @@ fun PreviewStage(viewModel: EditorViewModel) {
     // play after playback finished silently did NOTHING (device-reported
     // "bug ao reproduzir"). A play request on an ENDED player restarts the
     // item from position 0.
-    LaunchedEffect(state.isPlaying) {
+    LaunchedEffect(state.isPlaying, player) {
         if (state.isPlaying && player.playbackState == Player.STATE_ENDED) {
             player.seekTo(0)
         }
@@ -851,7 +1012,7 @@ fun PreviewStage(viewModel: EditorViewModel) {
     //   scrub ended at 120 ms, playhead snapped back to ~10163 ms). Publishing
     //   is skipped while the mapped position is far from the authoritative
     //   playhead — it resumes once the seek lands.
-    LaunchedEffect(state.isPlaying, loadedClipId) {
+    LaunchedEffect(state.isPlaying, loadedClipId, player) {
         var lastPublish = 0L
         while (isActive && state.isPlaying) {
             val now = withFrameNanos { it }
@@ -1031,6 +1192,10 @@ fun PreviewStage(viewModel: EditorViewModel) {
                         addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
                             surfaceSize = v.width to v.height
                         }
+                        // v0.10.1 (PARTE 2): the lifecycle/background observer
+                        // and the player recreation both reach the view through
+                        // this reference.
+                        playerViewRef = this
                     }
                 },
                 update = { view ->
@@ -1183,13 +1348,27 @@ fun PreviewStage(viewModel: EditorViewModel) {
             )
         }
 
-        // v0.9.1 (BUG A — graceful degradation): the honest banner over the
-        // degraded preview. States exactly what the device cannot do and
-        // that the export is unaffected — the parity contract documented in
-        // PREVIEW_EXPORT_PARITY.md.
-        if (glEffectsSuspended) {
+        // v0.10.1 (PARTE 2): the honest banner over the reduced preview —
+        // NAMES the suspended families (one preview-only drop, project and
+        // export intact — the parity contract documented in
+        // PREVIEW_EXPORT_PARITY.md).
+        if (suspendedFamilies.isNotEmpty()) {
+            // stringResource must resolve in composable context — the map
+            // below is built HERE, not inside the joinToString lambda.
+            val familyLabels = mapOf(
+                PreviewEffectFamily.BLUR to stringResource(R.string.effect_family_blur),
+                PreviewEffectFamily.VIGNETTE to stringResource(R.string.effect_family_vignette),
+                PreviewEffectFamily.SHARPEN to stringResource(R.string.effect_family_sharpen),
+                PreviewEffectFamily.CURVES to stringResource(R.string.effect_family_curves),
+                PreviewEffectFamily.COLOR to stringResource(R.string.effect_family_color),
+                PreviewEffectFamily.TRANSITION to stringResource(R.string.effect_family_transition),
+                PreviewEffectFamily.CAMERA to stringResource(R.string.effect_family_camera),
+            )
+            val names = suspendedFamilies.joinToString(" · ") { family ->
+                familyLabels.getValue(family)
+            }
             Text(
-                text = stringResource(R.string.preview_gl_suspended),
+                text = stringResource(R.string.preview_effects_suspended, names),
                 color = Color.White,
                 modifier = Modifier
                     .align(Alignment.TopCenter)

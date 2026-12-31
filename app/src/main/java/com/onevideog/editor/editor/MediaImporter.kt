@@ -166,8 +166,12 @@ class MediaImporter(private val context: Context) {
     }
 
     /**
-     * Builds a [Clip] from a picked video and generates bounded thumbnails
-     * (max [MAX_THUMBS_PER_CLIP], downscaled JPEGs on disk).
+     * Builds a [Clip] from a picked video and writes its POSTER frame (cell
+     * 0) synchronously. v0.10.1 (PARTE 3): the FULL strip (one cell per 2 s
+     * of the OUTPUT timeline, up to [MAX_THUMBS_PER_CLIP]) is generated IN
+     * THE BACKGROUND by the ViewModel's regeneration path immediately after
+     * the import returns — the import itself is no longer held hostage by a
+     * long clip's frame decoding ("sem atrasar a importação").
      */
     fun createClip(
         uri: Uri,
@@ -186,35 +190,52 @@ class MediaImporter(private val context: Context) {
             trimStartMs = 0,
             trimEndMs = meta.durationMs,
         )
-        generateThumbnails(clip, thumbsDir)
+        generateThumbnails(clip, thumbsDir, onlyPoster = true)
         return clip
     }
 
     /**
-     * Generates up to [MAX_THUMBS_PER_CLIP] thumbnails for [clip], sampled
-     * across its trimmed range, each downscaled to [THUMB_WIDTH] px.
-     * Failures are logged (sanitized) but remain best-effort.
+     * Generates the thumbnail files for [clip], one per OUTPUT-timeline cell
+     * (one cell per 2 s of the ruler's time — [ThumbStripMath]), each frame
+     * decoded at the cell's ramp-aware SOURCE instant and downscaled to
+     * [THUMB_WIDTH] px. Failures are logged (sanitized) but remain
+     * best-effort.
+     *
+     * v0.10.1 (PARTE 3): frames are taken with OPTION_CLOSEST — not only
+     * keyframes ("não usar só keyframes"): a sync-frame grab can sit far
+     * from the cell's instant and the strip must show the frame the RULER
+     * indicates. The background generation absorbs the decode cost.
      *
      * v0.10.0 (AUDIT a): the clip's STALE thumbnail files are swept FIRST
      * ([ThumbFiles.sweep]) — after a trim or a split the window is narrower
      * than the one the old files were sampled from, and the timeline must
      * never keep showing pre-split tail frames. The second half of a split
      * has a NEW id (no files at all until the ViewModel regenerates them).
+     *
+     * [onlyPoster] writes just cell 0 (the import path — fast, one sync
+     * frame); the full strip is regenerated in the background right after.
      */
-    fun generateThumbnails(clip: Clip, thumbsDir: File, thumbWidth: Int = THUMB_WIDTH): Int {
+    fun generateThumbnails(
+        clip: Clip,
+        thumbsDir: File,
+        thumbWidth: Int = THUMB_WIDTH,
+        onlyPoster: Boolean = false,
+    ): Int {
         ThumbFiles.sweep(clip, thumbsDir)
-        val count = ThumbFiles.expectedCount(clip)
+        val count = if (onlyPoster) 1 else ThumbFiles.expectedCount(clip)
         val retriever = MediaMetadataRetriever()
         var written = 0
         try {
             retriever.setDataSource(context, Uri.parse(clip.uri))
             for (i in 0 until count) {
-                val localMs = clip.trimStartMs +
-                    (clip.trimEndMs - clip.trimStartMs) * i / count
+                // v0.10.1 (PARTE 3): cell i shows the frame of the OUTPUT
+                // instant the ruler marks at the cell's left edge — trim,
+                // speed and ramp aware (pure mapping in ThumbStripMath).
+                val localMs = ThumbStripMath.cellSourceMs(clip, i)
                 val frame = runCatching {
                     retriever.getFrameAtTime(
                         localMs * 1000,
-                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                        MediaMetadataRetriever.OPTION_CLOSEST,
                     )
                 }.getOrNull() ?: continue
                 val scaled = downscale(frame, thumbWidth)
@@ -244,7 +265,12 @@ class MediaImporter(private val context: Context) {
     }
 
     companion object {
-        const val MAX_THUMBS_PER_CLIP = 8
+        /**
+     * v0.10.1 (PARTE 3): the thumbnail-cell cap — the reasonable limit for
+     * one clip's strip at 1 cell / 2 s (= a 10-minute clip). Was 8 (the
+     * pre-PARTE-3 strip showed at most 8 thumbnails regardless of length).
+     */
+    const val MAX_THUMBS_PER_CLIP = 300
         const val THUMB_WIDTH = 160
         private const val DIAG_TAG = "OvgMediaImport"
         internal const val SUBSYSTEM = "import"
