@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RectangleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import com.onevideog.editor.ui.common.OvgFilterChip as FilterChip
@@ -69,7 +70,10 @@ fun ToolSheet(
         ?: TimelineLogic.clipIndexAt(project.clips, state.playheadMs)
     val clip = project.clips.getOrNull(clipIndex)
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = androidx.compose.foundation.shape.RectangleShape,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -143,20 +147,21 @@ private fun TrimPanel(viewModel: EditorViewModel, clip: com.onevideog.editor.dat
         )
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { range = (range.start - 100).coerceAtLeast(0f)..range.endInclusive }) {
+        OutlinedButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = { range = (range.start - 100).coerceAtLeast(0f)..range.endInclusive }) {
             Text("-0.1s")
         }
-        OutlinedButton(onClick = { range = (range.start + 100).coerceAtMost(range.endInclusive - 100)..range.endInclusive }) {
+        OutlinedButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = { range = (range.start + 100).coerceAtMost(range.endInclusive - 100)..range.endInclusive }) {
             Text("+0.1s")
         }
-        OutlinedButton(onClick = { range = range.start..(range.endInclusive - 100).coerceAtLeast(range.start + 100) }) {
+        OutlinedButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = { range = range.start..(range.endInclusive - 100).coerceAtLeast(range.start + 100) }) {
             Text("-0.1s ⌐")
         }
-        OutlinedButton(onClick = { range = range.start..(range.endInclusive + 100).coerceAtMost(clip.sourceDurationMs.toFloat()) }) {
+        OutlinedButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = { range = range.start..(range.endInclusive + 100).coerceAtMost(clip.sourceDurationMs.toFloat()) }) {
             Text("+0.1s ⌐")
         }
     }
     Button(
+        shape = androidx.compose.foundation.shape.RectangleShape,
         onClick = {
             viewModel.trimClip(clip.id, range.start.toLong(), range.endInclusive.toLong())
             viewModel.seekTo(0)
@@ -173,7 +178,7 @@ private fun TrimPanel(viewModel: EditorViewModel, clip: com.onevideog.editor.dat
 private fun SplitPanel(viewModel: EditorViewModel, hasClipUnderPlayhead: Boolean) {
     SheetTitle(stringResource(R.string.tools_split))
     if (hasClipUnderPlayhead) {
-        Button(onClick = { viewModel.splitAtPlayhead() }) {
+        Button(shape = androidx.compose.foundation.shape.RectangleShape, onClick = { viewModel.splitAtPlayhead() }) {
             Text(stringResource(R.string.split_here))
         }
     } else {
@@ -198,7 +203,7 @@ private fun VolumePanel(viewModel: EditorViewModel, clip: com.onevideog.editor.d
         valueRange = 0f..2f,
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { volume = 1f; viewModel.setVolume(clip.id, 1f) }) {
+        OutlinedButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = { volume = 1f; viewModel.setVolume(clip.id, 1f) }) {
             Text(stringResource(R.string.reset))
         }
     }
@@ -311,7 +316,7 @@ private fun ColorPanel(viewModel: EditorViewModel, clip: com.onevideog.editor.da
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = {
+        OutlinedButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = {
             brightness = 0f; contrast = 0f; saturation = 0f
             viewModel.setColor(clip.id, 0f, 1f, 1f)
         }) {

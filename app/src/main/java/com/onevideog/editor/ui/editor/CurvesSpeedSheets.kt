@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RectangleShape
 import com.onevideog.editor.ui.common.OvgFilterChip as FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -205,6 +206,7 @@ internal fun ColorCurvesPanel(viewModel: EditorViewModel, clip: com.onevideog.ed
         )
     }
     OutlinedButton(
+        shape = androidx.compose.foundation.shape.RectangleShape,
         onClick = {
             draft = linear.points
             viewModel.setClipCurves(fresh.id, null)

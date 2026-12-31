@@ -663,7 +663,10 @@ private fun CategorySheet(
     onTool: (Tool) -> Unit,
     onImportVideo: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = androidx.compose.foundation.shape.RectangleShape,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

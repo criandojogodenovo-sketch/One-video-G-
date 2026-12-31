@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RectangleShape
 import androidx.compose.material3.Button
 import com.onevideog.editor.ui.common.OvgFilterChip as FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -114,7 +115,7 @@ internal fun DepthCameraPanel(viewModel: EditorViewModel) {
             label = { Text(stringResource(R.string.interp_smooth)) },
         )
     }
-    Button(onClick = { viewModel.addCameraKeyframeAtPlayhead() }) {
+    Button(shape = androidx.compose.foundation.shape.RectangleShape, onClick = { viewModel.addCameraKeyframeAtPlayhead() }) {
         Text(stringResource(R.string.camera_keyframe_add))
     }
     if (camera.keyframes.isEmpty()) {
@@ -129,10 +130,10 @@ internal fun DepthCameraPanel(viewModel: EditorViewModel) {
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { viewModel.seekTo(keyframe.timeMs) }) {
+                TextButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = { viewModel.seekTo(keyframe.timeMs) }) {
                     Text(stringResource(R.string.keyframe_jump))
                 }
-                TextButton(onClick = { viewModel.removeCameraKeyframe(keyframe.timeMs) }) {
+                TextButton(shape = androidx.compose.foundation.shape.RectangleShape, onClick = { viewModel.removeCameraKeyframe(keyframe.timeMs) }) {
                     Text(stringResource(R.string.camera_keyframe_remove))
                 }
             }

@@ -30,7 +30,7 @@ import com.onevideog.editor.diag.DiagnosticsLogger
 import com.onevideog.editor.ui.common.OvgAlertDialog
 import com.onevideog.editor.ui.common.OvgSectionCard
 import com.onevideog.editor.ui.common.OvgSwitchRow
-import com.onevideog.editor.ui.theme.GraphiteButton
+import com.onevideog.editor.ui.theme.PosterSecondaryButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -116,7 +116,7 @@ fun DiagnosticsSection(settings: SettingsRepository) {
             }
         }
 
-        GraphiteButton(onClick = {
+        PosterSecondaryButton(onClick = {
             val ok = runCatching {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(
@@ -133,10 +133,10 @@ fun DiagnosticsSection(settings: SettingsRepository) {
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GraphiteButton(onClick = { showClearConfirm = true }) {
+            PosterSecondaryButton(onClick = { showClearConfirm = true }) {
                 Text(stringResource(R.string.diag_clear_logs))
             }
-            GraphiteButton(onClick = {
+            PosterSecondaryButton(onClick = {
                 exportLauncher.launch("one-video-g-diagnostic-report.txt")
             }) {
                 Text(stringResource(R.string.diag_export_report))

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RectangleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import com.onevideog.editor.ui.common.OvgFilterChip as FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -64,7 +65,10 @@ fun TransitionSheet(
     val existing = project.transitions.firstOrNull {
         it.betweenClipIds.first == clipIdA && it.betweenClipIds.second == clipIdB
     }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = androidx.compose.foundation.shape.RectangleShape,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -83,6 +87,7 @@ fun TransitionSheet(
                     stringResource(R.string.trans_note),
                 )
                 OutlinedButton(
+                    shape = androidx.compose.foundation.shape.RectangleShape,
                     onClick = {
                         viewModel.clearTransition(clipIdA, clipIdB)
                         onDismiss()
