@@ -576,6 +576,13 @@ private fun TransitionBadge(hasTransition: Boolean, onClick: () -> Unit) {
  * composed ([ThumbStripMath.visibleCellRange] via derivedStateOf — the
  * recomposition granularity is one cell, not one scroll pixel), and the
  * decoded-bitmap cache is the bounded ViewModel LRU.
+ *
+ * v0.11.1 (BUG 3 — «clips curtos sobrepõem rótulos e pegas»): the block
+ * renders at its TRUE width (a 12 dp visibility floor only — the old 56 dp
+ * floor stretched short clips over their NEIGHBOURS); the label DEGRADES
+ * (full → duration-only → hidden — [TimelineViewMath.clipLabelMode]) and
+ * the trim pegs SHRINK to fit ([TimelineViewMath.clipPegWidthDp]) so a
+ * short clip never draws labels/pegs over the next clip.
  */
 @Composable
 private fun ClipBlock(
@@ -609,8 +616,13 @@ private fun ClipBlock(
 
     val widthDp = with(density) {
         val liveClip = clip.withTrim(trimStartMs, trimEndMs)
-        scale.spanToPx(SpeedRampPlanner.outputDurationMs(liveClip)).toDp().coerceAtLeast(56.dp)
+        scale.spanToPx(SpeedRampPlanner.outputDurationMs(liveClip)).toDp()
+            .coerceAtLeast(TimelineViewMath.MIN_BLOCK_WIDTH_DP.dp)
     }
+    // BUG 3: the label degrades instead of clipping mid-number over the
+    // pegs; the pegs shrink to fit the block.
+    val labelMode = TimelineViewMath.clipLabelMode(widthDp.value)
+    val pegWidthDp = TimelineViewMath.clipPegWidthDp(widthDp.value)
 
     /** Starts (or resumes) the drag session for [peg]. The clip start is
      *  captured ONCE per gesture (stable while the live state holds). */
@@ -688,17 +700,32 @@ private fun ClipBlock(
                 index = index,
                 viewModel = viewModel,
             )
-            Text(
-                (if (missing) stringResource(R.string.editor_clip_missing) + " · " else "") +
-                    formatDuration(trimStartMs) + "–" + formatDuration(trimEndMs) +
-                    " · " + formatDuration(trimEndMs - trimStartMs) +
-                    (if (clip.speed != 1f) " · " + String.format("%.2fx", clip.speed) else ""),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (missing) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
+            // v0.11.1 (BUG 3): the label degrades with the block width —
+            // full label, duration only, or NOTHING (never clipped
+            // mid-number over the pegs/the next clip).
+            when (labelMode) {
+                TimelineViewMath.ClipLabelMode.FULL -> Text(
+                    (if (missing) stringResource(R.string.editor_clip_missing) + " · " else "") +
+                        formatDuration(trimStartMs) + "–" + formatDuration(trimEndMs) +
+                        " · " + formatDuration(trimEndMs - trimStartMs) +
+                        (if (clip.speed != 1f) " · " + String.format("%.2fx", clip.speed) else ""),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (missing) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+                TimelineViewMath.ClipLabelMode.DURATION_ONLY -> Text(
+                    (if (missing) stringResource(R.string.editor_clip_missing) + " " else "") +
+                        formatDuration(trimEndMs - trimStartMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (missing) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 2.dp),
+                )
+                TimelineViewMath.ClipLabelMode.HIDDEN -> Unit
+            }
         }
 
         // Trim pegs overlay the block edges; the duration chip floats above.
@@ -707,11 +734,15 @@ private fun ClipBlock(
         // zero player seeks during the drag, ONE commit + ONE seek at the end.
         if (selected) {
             val pegShape = androidx.compose.ui.graphics.RectangleShape
+            // v0.11.1 (BUG 3): the peg hit zone shrinks with the block
+            // ([TimelineViewMath.clipPegWidthDp]) — a short clip's pegs never
+            // overlap each other or the neighbour's block.
+            val pegZoneWidthDp = pegWidthDp.dp
             // Left peg: drags the clip START.
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .width(22.dp)
+                    .width(pegZoneWidthDp)
                     .height(54.dp)
                     .pointerInput(clip.id, clip.trimStartMs, clip.trimEndMs) {
                         detectDragGestures(
@@ -753,7 +784,7 @@ private fun ClipBlock(
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .width(22.dp)
+                    .width(pegZoneWidthDp)
                     .height(54.dp)
                     .pointerInput(clip.id, clip.trimStartMs, clip.trimEndMs) {
                         detectDragGestures(
