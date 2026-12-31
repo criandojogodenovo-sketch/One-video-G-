@@ -45,6 +45,7 @@ import com.onevideog.editor.editor.AudioPreviewController
 import com.onevideog.editor.editor.ClipEffectPlan
 import com.onevideog.editor.editor.ClipEffectsFactory
 import com.onevideog.editor.editor.EditorViewModel
+import com.onevideog.editor.editor.PlaybackDomains
 import com.onevideog.editor.editor.OverlayDrawGate
 import com.onevideog.editor.editor.OverlayLayout
 import com.onevideog.editor.editor.PlaybackErrorInfo
@@ -427,7 +428,7 @@ fun PreviewStage(viewModel: EditorViewModel) {
                     )
                     player.setMediaItem(
                         mediaItemFor(clip),
-                        localMs.coerceAtMost(clip.effectiveDurationMs),
+                        PlaybackDomains.clampItemPositionMs(clip, localMs),
                     )
                     player.setPlaybackSpeed(rampAwareSpeed(clip, playheadMs, clipStartMs))
                     player.prepare()
@@ -647,7 +648,7 @@ fun PreviewStage(viewModel: EditorViewModel) {
         )
         fresh.setMediaItem(
             mediaItemFor(clip),
-            localMs.coerceAtMost(clip.effectiveDurationMs),
+            PlaybackDomains.clampItemPositionMs(clip, localMs),
         )
         fresh.setPlaybackSpeed(rampAwareSpeed(clip, playheadMs, clipStartMs))
         fresh.prepare()
@@ -734,7 +735,7 @@ fun PreviewStage(viewModel: EditorViewModel) {
                 )
                 player.setMediaItem(
                     mediaItemFor(clip),
-                    localMs.coerceAtMost(clip.effectiveDurationMs),
+                    PlaybackDomains.clampItemPositionMs(clip, localMs),
                 )
                 player.setPlaybackSpeed(rampAwareSpeed(clip, ui.playheadMs, clipStartMs))
                 player.prepare()
@@ -965,7 +966,7 @@ fun PreviewStage(viewModel: EditorViewModel) {
             player.setPlaybackSpeed(
                 rampAwareSpeed(currentClip, state.playheadMs, clipStart),
             )
-            player.seekTo(localMs.coerceAtMost(currentClip.effectiveDurationMs))
+            player.seekTo(PlaybackDomains.clampItemPositionMs(currentClip, localMs))
             player.playWhenReady = state.isPlaying
         } else {
             // v0.10.1 (PARTE 2): the rc.2 FIRST-LOAD LATCH (5 s wait for the
@@ -977,7 +978,7 @@ fun PreviewStage(viewModel: EditorViewModel) {
             // this effect's coroutine starts (single-threaded applier).
             player.setMediaItem(
                 mediaItemFor(currentClip),
-                localMs.coerceAtMost(currentClip.effectiveDurationMs),
+                PlaybackDomains.clampItemPositionMs(currentClip, localMs),
             )
             player.setPlaybackSpeed(
                 rampAwareSpeed(currentClip, state.playheadMs, clipStart),
@@ -1030,14 +1031,18 @@ fun PreviewStage(viewModel: EditorViewModel) {
             if (kotlin.math.abs(player.playbackParameters.speed - segSpeed) > 0.01f) {
                 runCatching { player.setPlaybackSpeed(segSpeed) }
             }
-            // Player position is SOURCE-domain; the pre-ramp threshold
-            // compared it against the OUTPUT duration (equal at speed 1).
-            // With ramps the source span IS the player's domain — use it.
-            val endPos = if (clip.speedRamps.isEmpty()) {
-                clip.effectiveDurationMs
-            } else {
-                clip.trimEndMs - clip.trimStartMs
-            }
+            // v0.11.1 (BUG 8 — «vídeo parece encurtado ao editar»): the
+            // player walks the SOURCE window (Media3 clipping + speed as a
+            // playback parameter), whatever the speed — so the end-of-clip
+            // threshold is [PlaybackDomains.clipEndPlayerMs]. The previous
+            // non-ramped branch compared against the OUTPUT duration
+            // (effectiveDurationMs): at 2x the clip advanced at HALF its
+            // content (early jump — "shortened"); at 0.5x the threshold sat
+            // beyond the item, STATE_ENDED won and playback STOPPED
+            // mid-project. Timeline, preview and export now agree: the
+            // timeline/export sum the output footprints, the preview plays
+            // every clip for its whole source window.
+            val endPos = PlaybackDomains.clipEndPlayerMs(clip)
             if (pos >= endPos - 40) {
                 if (clipIndex < project.clips.lastIndex) {
                     viewModel.seekTo(clipStart + endPos)
