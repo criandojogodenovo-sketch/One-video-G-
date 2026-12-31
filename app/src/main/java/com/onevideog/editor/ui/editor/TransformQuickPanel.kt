@@ -131,7 +131,8 @@ internal fun TransformQuickPanel(
             }
             IconButton(
                 onClick = { expanded = !expanded },
-                modifier = Modifier.size(36.dp),
+                // Toque mínimo 48dp (cartaz).
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     if (expanded) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess,

@@ -1,128 +1,48 @@
 package com.onevideog.editor.ui.theme
 
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 
 /**
- * v0.9.2 shared visual vocabulary — the "glazed orange on graphite metal"
- * identity. Everything here is cheap by design for weak GPUs:
- * gradients, hairline edges, tinted shadows and graphicsLayer animations
- * only. No RenderEffects, no blurs, no shaders.
+ * Vocabulário visual "cartaz" (v0.11.0) — substitui o kit glazed/graphite.
+ *
+ * Regras dos componentes (aprovadas nos prints):
+ *  - cantos RECTOS em todo o lado;
+ *  - botão principal: laranja #F23A12, contorno preto 2dp, sombra sólida
+ *    deslocada 5dp SEM desfoque; ao premir, o botão "desce" para a sombra;
+ *  - botão secundário: transparente, contorno 1dp;
+ *  - listas separadas por linhas (sem cartões arredondados);
+ *  - toque mínimo 48dp.
+ *
+ * Tudo é barato por desenho (drawBehind + graphicsLayer): sem blur, sem
+ * shaders, uma recomposição por evento de toque.
  */
 
-/** Glazed metallic orange gradient (light source at the top). */
-val OvgOrangeBrush: Brush = Brush.verticalGradient(
-    0.0f to OrangeHi,
-    0.55f to OrangeMid,
-    1.0f to OrangeLo,
-)
-
-/** Graphite metal surface gradient (dark theme). */
-fun ovgGraphiteBrush(base: Color, raised: Color): Brush =
-    Brush.verticalGradient(0.0f to raised, 1.0f to base)
-
-/**
- * Thin lit edge: a hairline light stroke along the top of the shape fading
- * toward the bottom — the "light catching the metal edge" 2.5D cue.
- * Applied as a gradient border (foundation border API); place it after
- * clip/background so the outer half of the stroke crops into a crisp line.
- */
-fun Modifier.litEdge(
-    shape: Shape,
-    color: Color = Color.White,
-    topAlpha: Float = 0.30f,
-    bottomAlpha: Float = 0.04f,
-    width: Dp = 1.dp,
-): Modifier = composed {
-    border(
-        width = width,
-        brush = Brush.verticalGradient(
-            0.0f to color.copy(alpha = topAlpha),
-            0.45f to color.copy(alpha = bottomAlpha),
-            1.0f to color.copy(alpha = bottomAlpha),
-        ),
-        shape = shape,
-    )
-}
-
-/**
- * Soft colored glow — a tinted shadow (spot + ambient) as the only depth
- * cue. Below API 28 the platform ignores the tint and draws a plain shadow.
- */
-fun Modifier.softGlow(
-    elevation: Dp = 10.dp,
-    shape: Shape,
-    tint: Color = OrangeMid,
-): Modifier = composed {
-    shadow(
-        elevation = elevation,
-        shape = shape,
-        clip = false,
-        ambientColor = tint,
-        spotColor = tint,
-    )
-}
-
-/**
- * Touch feedback: scales down slightly while pressed (spring settle back).
- * One tiny recomposition per press event; motion runs in the draw phase.
- */
-fun Modifier.pressScale(
-    interactionSource: MutableInteractionSource,
-    pressedScale: Float = 0.97f,
-): Modifier = composed {
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
-        label = "pressScale",
-    )
-    graphicsLayer {
-        scaleX = scale
-        scaleY = scale
-    }
-}
-
-/** Ripple-free click that still feeds the given interaction source. */
+/** Ripple-free click que continua a alimentar o interaction source. */
 fun Modifier.clickableNoRipple(
     interactionSource: MutableInteractionSource,
     onClick: () -> Unit,
@@ -134,158 +54,123 @@ fun Modifier.clickableNoRipple(
     )
 }
 
-/** Convenience text color on glazed orange surfaces. */
-val OnOrange: Color = Color(0xFF1A0E02)
-
 /**
- * Primary action button — glazed metallic orange, lit edge, soft orange
- * glow, springy press feedback. The content is an icon/text row.
- * v0.9.3: `enabled` support — a disabled button dims to half alpha and
- * swallows clicks (the export screen gates the start action on it).
+ * Botão PRINCIPAL do cartaz. A face desce sobre a sombra quando premida:
+ * a sombra é desenhada por baixo (drawBehind) e a posição local dela recua
+ * na mesma proporção do deslocamento da face — em repouso fica 5dp abaixo
+ * à direita, ao premir é totalmente coberta (o botão "assenta" nela).
+ *
+ * A cor do conteúdo é responsabilidade do chamador (sobre laranja é SEMPRE
+ * preto — `MaterialTheme.colorScheme.onPrimary`).
  */
 @Composable
-fun GlazedOrangeButton(
+fun PosterButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(18.dp),
-    elevation: Dp = 12.dp,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
     enabled: Boolean = true,
+    container: Color = MaterialTheme.colorScheme.primary,
+    containerBorder: Color = MaterialTheme.colorScheme.outline,
+    outlineWidth: Dp = 2.dp,
+    shadowOffset: Dp = 5.dp,
+    minHeight: Dp = 48.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     content: @Composable RowScope.() -> Unit,
 ) {
-    Box(
-        modifier = modifier
-            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-            .pressScale(interactionSource)
-            .softGlow(elevation, shape, OrangeLo)
-            .clip(shape)
-            .background(OvgOrangeBrush)
-            .litEdge(shape, topAlpha = 0.45f, bottomAlpha = 0.06f)
-            .clickableNoRipple(interactionSource) { if (enabled) onClick() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(contentPadding),
-        ) { content() }
-    }
-}
-
-/** Quiet secondary button — graphite metal with a light lit edge. */
-@Composable
-fun GraphiteButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(18.dp),
-    contentPadding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 13.dp),
-    enabled: Boolean = true,
-    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
-    content: @Composable RowScope.() -> Unit,
-) {
-    val raised = MaterialTheme.colorScheme.surfaceVariant
-    val base = MaterialTheme.colorScheme.surface
-    Box(
-        modifier = modifier
-            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-            .pressScale(interactionSource)
-            .softGlow(6.dp, shape, Color.Black)
-            .clip(shape)
-            .background(Brush.verticalGradient(0.0f to raised, 1.0f to base))
-            .litEdge(shape, topAlpha = 0.22f, bottomAlpha = 0.04f)
-            .clickableNoRipple(interactionSource) { if (enabled) onClick() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(contentPadding),
-        ) { content() }
-    }
-}
-
-/** Metallic graphite surface card (dark 2.5D raised panel). */
-@Composable
-fun GraphiteCard(
-    modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(20.dp),
-    raised: Boolean = true,
-    content: @Composable () -> Unit,
-) {
-    val top = if (raised) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
-    val bottom = if (raised) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceDim
-    Box(
-        modifier = modifier
-            .softGlow(8.dp, shape, Color.Black)
-            .clip(shape)
-            .background(Brush.verticalGradient(0.0f to top, 1.0f to bottom))
-            .litEdge(shape),
-    ) {
-        content()
-    }
-}
-
-/**
- * v0.10.0 brand — Flame wordmark animation. The letters of "Flame" enter
- * low and launch up with a soft spring, one after the other, glazed-orange
- * gradient on the glyphs themselves (Proposta 1 identity). Same discipline
- * as the v0.9.2 "OG" wordmark it replaces: the background is TRANSPARENT,
- * all motion lives in graphicsLayer blocks, and after the entrance the
- * letters never recompose.
- */
-@Composable
-fun FlameWordmarkAnimation(
-    fontSize: TextUnit = 64.sp,
-    modifier: Modifier = Modifier,
-    entranceDelayMs: Long = 60,
-    letterStaggerMs: Long = 130,
-) {
-    val density = LocalDensity.current
-    val fontSizePx = with(density) { fontSize.toPx() }
-    val letters = remember { "Flame".toList() }
-
-    var startedCount by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) {
-        delay(entranceDelayMs)
-        repeat(letters.size) {
-            startedCount = it + 1
-            delay(letterStaggerMs)
-        }
-    }
-
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        letters.forEachIndexed { index, letter ->
-            val progress by animateFloatAsState(
-                targetValue = if (index < startedCount) 1f else 0f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessLow,
-                ),
-                label = "flameLetter$index",
-            )
-            WordmarkLetter(letter.toString(), progress, fontSize, fontSizePx)
-        }
-    }
-}
-
-@Composable
-private fun WordmarkLetter(letter: String, progress: Float, fontSize: TextUnit, fontSizePx: Float) {
-    Text(
-        text = letter,
-        style = MaterialTheme.typography.displaySmall.copy(
-            fontWeight = FontWeight.Black,
-            fontSize = fontSize,
-            brush = OvgOrangeBrush,
-        ),
-        modifier = Modifier.graphicsLayer {
-            // Enter low, launch up, settle — all in the draw phase.
-            translationY = (1f - progress) * fontSizePx * 0.55f
-            alpha = progress.coerceIn(0f, 1f)
-            val s = 0.82f + 0.18f * progress
-            scaleX = s
-            scaleY = s
-        },
+    val pressed by interactionSource.collectIsPressedAsState()
+    // 100 ms — dentro da faixa 80–120 ms do press; motion só na draw phase.
+    val drop by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = tween(durationMillis = 100),
+        label = "posterDrop",
     )
+    val shadowPx = with(LocalDensity.current) { shadowOffset.toPx() }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .graphicsLayer {
+                translationX = drop * shadowPx
+                translationY = drop * shadowPx
+                alpha = if (enabled) 1f else 0.4f
+            }
+            .drawBehind {
+                // Sombra sólida deslocada, SEM desfoque. À medida que a face
+                // desce (translation = drop*offset), a sombra local recua
+                // (1-drop)*offset — fica parada no sítio e é coberta no fim.
+                val s = shadowPx * (1f - drop)
+                drawRect(
+                    color = PosterInk,
+                    topLeft = Offset(s, s),
+                    size = size,
+                )
+            }
+            .background(container)
+            .border(outlineWidth, containerBorder)
+            .heightIn(min = minHeight)
+            .clickableNoRipple(interactionSource) { if (enabled) onClick() }
+            .padding(contentPadding),
+        content = content,
+    )
+}
+
+/**
+ * Botão SECUNDÁRIO do cartaz: transparente, contorno 1dp. A premir dá um
+ * pequeno "assentar" de 2dp (a mesma linguagem do primário, mais discreta).
+ * A cor do contorno segue o esquema (preto no shell claro, branco quente no
+ * editor escuro); a do conteúdo é do chamador.
+ */
+@Composable
+fun PosterSecondaryButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    container: Color = Color.Transparent,
+    outlineColor: Color = MaterialTheme.colorScheme.outline,
+    outlineWidth: Dp = 1.dp,
+    shadowOffset: Dp = 2.dp,
+    minHeight: Dp = 48.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    content: @Composable RowScope.() -> Unit,
+) {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val drop by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = tween(durationMillis = 100),
+        label = "posterSecondaryDrop",
+    )
+    val shadowPx = with(LocalDensity.current) { shadowOffset.toPx() }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .graphicsLayer {
+                translationX = drop * shadowPx
+                translationY = drop * shadowPx
+                alpha = if (enabled) 1f else 0.4f
+            }
+            .drawBehind {
+                val s = shadowPx * (1f - drop)
+                drawRect(
+                    color = PosterInk.copy(alpha = 0.55f),
+                    topLeft = Offset(s, s),
+                    size = size,
+                )
+            }
+            .border(outlineWidth, outlineColor)
+            .heightIn(min = minHeight)
+            .clickableNoRipple(interactionSource) { if (enabled) onClick() }
+            .padding(contentPadding),
+        content = content,
+    )
+}
+
+/**
+ * Painel do cartaz: superfície com contorno 1dp e cantos rectos (usado por
+ * secções de definições/exportação e por agrupamentos em folhas).
+ */
+fun Modifier.posterPanel(
+    outlineColor: Color,
+    outlineWidth: Dp = 1.dp,
+): Modifier = composed {
+    border(outlineWidth, outlineColor)
 }

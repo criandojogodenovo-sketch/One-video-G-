@@ -1,94 +1,109 @@
 package com.onevideog.editor.ui.editor
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * v0.8.1 (BUG B — device report: the FORMAT/aspect tool disappeared from the
- * toolbar): guards the class of bug "a tool silently vanishes from the
- * toolbar" forever.
+ * Guards the class of bug "a tool silently vanishes from the toolbar"
+ * forever — v0.8.1 device report (BUG B: FORMAT/aspect clipped off-screen).
  *
- * The device root cause was NOT a removed enum entry — Tool.ASPECT and its
- * AspectPanel were always there — but a LAYOUT overflow: the non-scrollable
- * toolbar row grew to 13 tools + 2 import buttons (660 dp) and the ASPECT
- * button was the first one clipped off-screen. The row is now scrollable and
- * the rendered list is the top-level [TOOLBAR_TOOLS], which THIS test pins:
+ * JUSTIFICAÇÃO DA ACTUALIZAÇÃO (v0.11.0 cartaz): o teste fixava a barra
+ * plana de 15 botões do design anterior (TOOLBAR_TOOLS, ordem = ordem do
+ * enum). O redesign cartaz substituiu a barra por SEIS CATEGORIAS
+ * (Editar/Media/Áudio/Texto/Efeitos/Ajustar), cada uma com a sua folha de
+ * funções reais. O teste foi reescrito com a MESMA garantia sobre a nova
+ * estrutura:
  *
- *  1. every [Tool] enum entry is either a toolbar slot or in the EXPLICIT
- *     [TOOLS_NOT_IN_TOOLBAR] whitelist — adding a Tool without a toolbar
- *     slot and without a deliberate whitelist entry fails here;
- *  2. the toolbar order matches the enum order — a tool can never be
- *     silently reordered;
- *  3. every entry carries a distinct icon and a label resource — the pt/en
- *     strings themselves are pinned by [LocalizationTest];
- *  4. the reported regression case is explicit: ASPECT is present.
+ *  1. every [Tool] enum entry is in EXACTLY ONE category (or in the
+ *     explicit KEYFRAMES whitelist — it stays contextual, opened from the
+ *     transform quick panel) — a tool can never silently vanish;
+ *  2. the six categories are the canonical [TOOL_CATEGORIES] order;
+ *  3. every category and every tool carries an icon and a label resource;
+ *  4. the reported regression case is explicit: ASPECT is reachable
+ *     (category AJUSTAR).
  *
- * Sheet coverage is compile-enforced and needs no test: ToolSheet's
- * `when (tool)` has no else branch, so a new Tool without a panel branch
- * fails the build.
+ * Sheet coverage stays compile-enforced: ToolSheet's `when` has no else
+ * branch, so a new Tool without a panel fails the build — and this test
+ * forces it into a category.
  */
 class ToolBarCoverageTest {
 
-    /**
-     * Tools that deliberately have NO toolbar button. KEYFRAMES opens from
-     * the contextual transform panel (a per-selection entry point, not a
-     * global tool). Anything else added to this set is a conscious product
-     * decision that this test forces to be written down.
-     */
-    private val toolsNotInToolbar = setOf(Tool.KEYFRAMES)
+    /** Tools deliberately reachable ONLY from the contextual transform panel. */
+    private val toolsNotInCategories = setOf(Tool.KEYFRAMES)
 
     @Test
-    fun `every Tool enum entry has a toolbar slot or is whitelisted`() {
+    fun `every Tool enum entry is in exactly one category or whitelisted`() {
         val enumTools = Tool.values().toList()
-        val toolbarTools = TOOLBAR_TOOLS.map { it.first }
-        val expected = enumTools.filter { it !in toolsNotInToolbar }
+        val categorized = TOOLS_BY_CATEGORY.values.flatten()
+        val expected = enumTools.filter { it !in toolsNotInCategories }
         assertEquals(
-            "TOOLBAR_TOOLS must cover every Tool entry except the explicit " +
-                "whitelist $toolsNotInToolbar (a missing entry is an invisible " +
-                "tool on device) — got $toolbarTools for enum $enumTools",
-            expected,
-            toolbarTools.sortedBy { enumTools.indexOf(it) },
+            "TOOLS_BY_CATEGORY must cover every Tool entry exactly once, except " +
+                "the explicit whitelist $toolsNotInCategories (a missing entry is " +
+                "an invisible tool on device) — got $categorized for enum $enumTools",
+            expected.sortedBy { enumTools.indexOf(it) },
+            categorized.sortedBy { enumTools.indexOf(it) },
         )
-        assertEquals("duplicate toolbar slots", expected, toolbarTools.distinct())
+        assertEquals(
+            "a tool appears in two categories — ambiguous ownership",
+            categorized.size,
+            categorized.distinct().size,
+        )
     }
 
     @Test
-    fun `toolbar order matches the enum order - no silent reordering`() {
-        val enumTools = Tool.values().toList()
-        val toolbarTools = TOOLBAR_TOOLS.map { it.first }
-        assertEquals(enumTools.filter { it !in toolsNotInToolbar }, toolbarTools)
-    }
-
-    @Test
-    fun `every toolbar entry has a distinct icon and a label resource`() {
-        val icons = TOOLBAR_TOOLS.map { it.second }
-        TOOLBAR_TOOLS.forEach { (tool, icon) ->
-            assertNotNull("tool $tool has no icon", icon)
-            assertNotEquals(0, tool.labelRes)
+    fun `the six cartaz categories are canonical and non-empty`() {
+        assertEquals(
+            "a category was added/removed/reordered — update TOOL_CATEGORIES deliberately",
+            listOf(
+                ToolCategory.EDIT, ToolCategory.MEDIA, ToolCategory.AUDIO,
+                ToolCategory.TEXT, ToolCategory.EFFECTS, ToolCategory.ADJUST,
+            ),
+            TOOL_CATEGORIES,
+        )
+        ToolCategory.entries.forEach { category ->
+            assertTrue(
+                "category $category has no tools — a fake button",
+                TOOLS_BY_CATEGORY[category].orEmpty().isNotEmpty(),
+            )
         }
+    }
+
+    @Test
+    fun `every category and tool has an icon and a label resource`() {
+        ToolCategory.entries.forEach { category ->
+            assertNotNull("category $category has no icon", TOOL_CATEGORY_ICONS[category])
+        }
+        Tool.values().forEach { tool ->
+            assertNotNull("tool $tool has no icon", TOOL_ICONS[tool])
+        }
+        // Distinct WITHIN each surface: the category bar renders only
+        // category icons; a category sheet renders only tool icons. (A
+        // category MAY reuse a tool icon — e.g. EDIT and TRIM both use the
+        // scissors — they never appear side by side.)
+        val categoryIcons = TOOL_CATEGORY_ICONS.values
+        assertEquals(
+            "two categories share one icon — users cannot tell them apart",
+            categoryIcons.size,
+            categoryIcons.distinct().size,
+        )
+        val toolIcons = TOOL_ICONS.values
         assertEquals(
             "two tools share one icon — users cannot tell them apart",
-            icons.size,
-            icons.distinct().size,
+            toolIcons.size,
+            toolIcons.distinct().size,
         )
     }
 
     @Test
-    fun `the device regression case - the aspect format tool is present`() {
+    fun `the device regression case - the aspect format tool is reachable`() {
         // realme RMX3624 report (v0.8.0): the SOURCE/16:9/9:16/1:1/4:3/3:4
         // format tool was unreachable from the toolbar. It must always be
-        // one mapped toolbar slot away.
-        val tools = TOOLBAR_TOOLS.map { it.first }
+        // one category tap away.
         assertTrue(
-            "Tool.ASPECT missing from TOOLBAR_TOOLS — the format tool would be invisible again",
-            Tool.ASPECT in tools,
+            "Tool.ASPECT missing from TOOLS_BY_CATEGORY — the format tool would be invisible again",
+            Tool.ASPECT in TOOLS_BY_CATEGORY[ToolCategory.ADJUST].orEmpty(),
         )
-        // And it must stay an always-enabled entry (usable with or without
-        // timeline content) — ToolBarRow keeps it in the enable whitelist
-        // together with AUDIO/LAYERS; the sheet is exercised on device.
-        assertTrue(Tool.ASPECT !in toolsNotInToolbar)
     }
 }

@@ -1,105 +1,182 @@
 package com.onevideog.editor.ui.theme
 
+import android.app.Activity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalView
 
 /**
- * Flame Editor (formerly One Video G) — v0.9.2/v0.9.3 visual identity, derived from the app icon:
- * deep-black canvas, glazed metallic orange accents and graphite-metal
- * surfaces with a thin light edge on top (light 2.5D feel, gradient/shadow
- * only — no heavy blur, no shaders, so it stays smooth on weak GPUs).
+ * Flame Editor — identidade "cartaz" (poster), aprovada pelo proprietário
+ * (2026-12). Substitui o tema escuro grafite/laranja-glazed do DESIGN_SPEC_v1
+ * original e qualquer trabalho F3·1 anterior.
  *
- * v0.9.3 (device report: dark text on dark backgrounds in several screens +
- * Material 3 default PURPLE leaking through unset scheme slots):
- *  - the identity is DARK — [OvgTheme] always applies the dark scheme (the
- *    previous system-following light variant rendered light onSurface text
- *    over the hard-coded deep-black home canvas — unreadable);
- *  - EVERY Material 3 color slot is defined below (secondaryContainer,
- *    tertiaryContainer, surfaceTint, surfaceContainer*, inverse*, error
- *    containers, scrim) — nothing falls back to the purple-tinted M3
- *    baseline palette anymore, so switches, radios, chips, sheets, dialogs
- *    and progress bars all inherit the orange/graphite identity.
+ * Duas atmosferas, UM sistema:
+ *  - SHELL claro (Início, Projetos, Ajustes): papel branco quente com uma
+ *    única vinheta suave (radial #FFFFFF centro 45% → #E9E2DE), texto preto
+ *    #111010, secundário #4A453D, linhas #C9C3BF.
+ *  - EDITOR escuro (editor, exportação): radial #1D1B1A → #050505, texto
+ *    #FAF8F5, secundário #C9C3BF.
+ *
+ * O acento é o laranja avermelhado #F23A12 — SÓ em acção primária, estado
+ * activo e playhead. Sobre laranja o texto é SEMPRE preto (#111010).
+ * Laranja pequeno sobre fundo claro é proibido (contraste WCAG < 4.5:1 —
+ * ver WcagContrastTest).
  */
 
-// Core identity.
-val BgDeep = Color(0xFF050505)          // deep black canvas
-val BgElevated = Color(0xFF0D0F14)      // elevated deep blue-black
-val OrangeHi = Color(0xFFFFB347)        // glazed orange highlight
-val OrangeMid = Color(0xFFFF7A00)       // primary orange
-val OrangeLo = Color(0xFFF25C05)        // deep orange
-val Amber = OrangeMid                   // legacy alias (theme accent)
-val AmberDim = Color(0xFFB36A14)        // legacy alias
+// ------------------------------------------------------------------ tokens
 
-// Graphite-metal surfaces (dark).
-val Graphite1 = Color(0xFF1A1D24)       // raised graphite
-val Graphite0 = Color(0xFF12141A)       // base graphite surface
-val GraphiteDim = Color(0xFF0B0C10)     // recessed panel
-val EdgeLight = Color(0xFF3A3F4C)       // thin lit edge / outline
+/** Laranja avermelhado — o único acento. */
+val PosterOrange = Color(0xFFF23A12)
 
-// Text.
-val TextPrimary = Color(0xFFECEBF0)
-val TextSecondary = Color(0xFFB4B6C2)
-val TextFaint = Color(0xFF7E828F)
+/** Preto do cartaz — texto sobre claro, contornos e sombra sólida. */
+val PosterInk = Color(0xFF111010)
 
-val DangerRed = Color(0xFFE2574C)
-val SuccessGreen = Color(0xFF55B882)
+/** Branco quente — fundo claro e texto sobre escuro. */
+val PosterPaper = Color(0xFFFAF8F5)
 
-/** The ONE complete scheme — every slot orange/graphite, zero M3 purple.
- *  `internal` so ThemeSchemeTest can pin the identity (the v0.9.4
- *  non-regression lock for the complete colorScheme). */
-internal val DarkScheme = darkColorScheme(
-    // Primary — glazed metallic orange.
-    primary = OrangeMid,
-    onPrimary = Color(0xFF1A0E02),
-    primaryContainer = Color(0xFF3A2206),
-    onPrimaryContainer = OrangeHi,
-    inversePrimary = OrangeHi,
-    // Secondary — cool graphite metal.
-    secondary = Color(0xFFCFD0D8),
-    onSecondary = Color(0xFF16171E),
-    secondaryContainer = Color(0xFF23262E),
-    onSecondaryContainer = TextSecondary,
-    // Tertiary — deep glazed orange (audio/secondary accents).
-    tertiary = OrangeLo,
-    onTertiary = Color(0xFF1A0E02),
-    tertiaryContainer = Color(0xFF33210A),
-    onTertiaryContainer = Color(0xFFFFC08A),
-    // Background / surface — deep black canvas + graphite metal.
-    background = BgDeep,
-    onBackground = TextPrimary,
-    surface = Graphite0,
-    onSurface = TextPrimary,
-    surfaceVariant = Graphite1,
-    onSurfaceVariant = TextSecondary,
-    surfaceTint = Graphite1,              // no purple elevation tint
-    surfaceDim = GraphiteDim,
-    surfaceBright = Color(0xFF232730),
-    surfaceContainerLowest = Color(0xFF0A0B0F),
-    surfaceContainerLow = GraphiteDim,
-    surfaceContainer = Graphite0,
-    surfaceContainerHigh = Graphite1,
-    surfaceContainerHighest = Color(0xFF22252D),
-    inverseSurface = Color(0xFFECEBF0),
-    inverseOnSurface = Color(0xFF12141A),
-    // Error — kept warm red (never M3's purple-tinted containers).
-    error = DangerRed,
-    onError = Color.White,
-    errorContainer = Color(0xFF3A1512),
-    onErrorContainer = Color(0xFFF6B5AE),
-    // Outlines / scrim.
-    outline = EdgeLight,
-    outlineVariant = Color(0xFF262A33),
-    scrim = Color.Black,
+/** Texto secundário sobre claro. */
+val PosterTextSecondary = Color(0xFF4A453D)
+
+/** Linhas/hairlines (separadores de lista, contornos suaves). */
+val PosterLine = Color(0xFFC9C3BF)
+
+/** Fim escuro da vinheta clara (bordas do shell). */
+val PosterPaperEdge = Color(0xFFE9E2DE)
+
+/** Topo escuro do gradiente radial do editor. */
+val PosterEditorTop = Color(0xFF1D1B1A)
+
+/** Fundo profundo do editor. */
+val PosterEditorDeep = Color(0xFF050505)
+
+// ------------------------------------------------------------- backgrounds
+
+/**
+ * Vinheta suave do shell claro: radial #FFFFFF (centro, até 45%) → #E9E2DE.
+ * Uso: `Modifier.background(PosterPaperVignette)`.
+ */
+val PosterPaperVignette: Brush = Brush.radialGradient(
+    0.0f to Color(0xFFFFFFFF),
+    0.45f to Color(0xFFFFFFFF),
+    1.0f to PosterPaperEdge,
+)
+
+/** Vinheta do editor escuro: radial #1D1B1A → #050505. */
+val PosterEditorVignette: Brush = Brush.radialGradient(
+    0.0f to PosterEditorTop,
+    1.0f to PosterEditorDeep,
+)
+
+// ------------------------------------------------------------------ schemes
+
+/**
+ * Shell claro — TODOS os 36 slots Material 3 definidos (nada cai no baseline
+ * roxo do M3). `internal` para o ThemeSchemeTest fixar a identidade.
+ */
+internal val PosterLightScheme = lightColorScheme(
+    // Acento — laranja avermelhado; texto sobre laranja é PRETO.
+    primary = PosterOrange,
+    onPrimary = PosterInk,
+    primaryContainer = PosterOrange,
+    onPrimaryContainer = PosterInk,
+    inversePrimary = PosterOrange,
+    // Neutro quente.
+    secondary = PosterTextSecondary,
+    onSecondary = PosterPaper,
+    secondaryContainer = PosterPaperEdge,
+    onSecondaryContainer = PosterInk,
+    // Segundo acento — repete o laranja (não há segundo acento no cartaz).
+    tertiary = PosterOrange,
+    onTertiary = PosterInk,
+    tertiaryContainer = Color(0xFFFFD9CD),
+    onTertiaryContainer = PosterInk,
+    // Papel + texto.
+    background = PosterPaper,
+    onBackground = PosterInk,
+    surface = PosterPaper,
+    onSurface = PosterInk,
+    surfaceVariant = Color(0xFFFFFFFF),
+    onSurfaceVariant = PosterTextSecondary,
+    surfaceTint = PosterPaper,          // sem tint de elevação
+    surfaceDim = PosterPaperEdge,
+    surfaceBright = Color(0xFFFFFFFF),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF5F1ED),
+    surfaceContainer = PosterPaper,
+    surfaceContainerHigh = Color(0xFFFFFFFF),
+    surfaceContainerHighest = Color(0xFFEFEAE5),
+    inverseSurface = PosterInk,
+    inverseOnSurface = PosterPaper,
+    // Erro — vermelho escuro para contraste ≥ 4.5:1 com texto branco.
+    error = Color(0xFFBA1A1A),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFFDAD6),
+    onErrorContainer = Color(0xFF93000A),
+    // Contornos: preto forte (componentes), linhas suaves (hairlines).
+    outline = PosterInk,
+    outlineVariant = PosterLine,
+    scrim = Color(0xCC111010),
 )
 
 /**
- * The app theme — always the dark glazed-orange identity. The parameter is
- * kept for call-site compatibility; the identity no longer follows the
- * system light mode (v0.9.3: light onSurface text over the deep-black
- * canvas was unreadable — the device report's "textos escuros sobre fundo
- * escuro").
+ * Editor escuro — radial #1D1B1A → #050505 com texto #FAF8F5 e secundário
+ * #C9C3BF (aprovado nos prints do cartaz). 36/36 slots definidos.
+ */
+internal val PosterDarkScheme = darkColorScheme(
+    // Acento — laranja avermelhado; texto sobre laranja é PRETO.
+    primary = PosterOrange,
+    onPrimary = PosterInk,
+    primaryContainer = PosterOrange,
+    onPrimaryContainer = PosterInk,
+    inversePrimary = PosterOrange,
+    // Neutro quente escuro.
+    secondary = PosterLine,
+    onSecondary = PosterInk,
+    secondaryContainer = Color(0xFF2A2725),
+    onSecondaryContainer = PosterLine,
+    // Segundo acento — laranja.
+    tertiary = PosterOrange,
+    onTertiary = PosterInk,
+    tertiaryContainer = Color(0xFF47231A),
+    onTertiaryContainer = Color(0xFFF6B5A8),
+    // Fundo profundo + texto branco quente.
+    background = PosterEditorDeep,
+    onBackground = PosterPaper,
+    surface = Color(0xFF141312),
+    onSurface = PosterPaper,
+    surfaceVariant = PosterEditorTop,
+    onSurfaceVariant = PosterLine,
+    surfaceTint = PosterEditorTop,      // sem tint de elevação
+    surfaceDim = Color(0xFF0A0909),
+    surfaceBright = Color(0xFF2A2725),
+    surfaceContainerLowest = PosterEditorDeep,
+    surfaceContainerLow = Color(0xFF0E0D0C),
+    surfaceContainer = Color(0xFF141312),
+    surfaceContainerHigh = PosterEditorTop,
+    surfaceContainerHighest = Color(0xFF272422),
+    inverseSurface = PosterPaper,
+    inverseOnSurface = PosterInk,
+    // Erro — claro sobre escuro.
+    error = Color(0xFFFFB4AB),
+    onError = Color(0xFF410002),
+    errorContainer = Color(0xFF93000A),
+    onErrorContainer = Color(0xFFFFDAD6),
+    // Contornos: linhas claras; contorno forte = branco quente.
+    outline = PosterPaper,
+    outlineVariant = PosterLine,
+    scrim = Color(0xCC000000),
+)
+
+/**
+ * Tema da app. `darkTheme = true` → editor escuro; `false` → shell claro.
+ * Cada destino de navegação escolhe a sua atmosfera (home/settings claro,
+ * editor/export escuro) — ver MainActivity.
  */
 @Composable
 fun OvgTheme(
@@ -107,9 +184,38 @@ fun OvgTheme(
     content: @Composable () -> Unit,
 ) {
     MaterialTheme(
-        colorScheme = DarkScheme,
+        colorScheme = if (darkTheme) PosterDarkScheme else PosterLightScheme,
         typography = OvgTypography,
         shapes = OvgShapes,
         content = content,
     )
+}
+
+/**
+ * Barras de sistema por ecrã: o shell claro deixa as barras na cor do papel,
+ * o editor/export escuras pintam-nas de #050505. Restaura a cor anterior ao
+ * sair (navegação de volta ao shell).
+ */
+@Composable
+fun SystemBarsColor(color: Color) {
+    val view = LocalView.current
+    DisposableEffect(view, color) {
+        val window = (view.context as? Activity)?.window
+        if (window != null) {
+            val oldStatus = window.statusBarColor
+            val oldNav = window.navigationBarColor
+            @Suppress("DEPRECATION")
+            window.statusBarColor = color.toArgb()
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = color.toArgb()
+            onDispose {
+                @Suppress("DEPRECATION")
+                window.statusBarColor = oldStatus
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = oldNav
+            }
+        } else {
+            onDispose { }
+        }
+    }
 }

@@ -47,8 +47,8 @@ import com.onevideog.editor.ui.common.OvgFilterChip
 import com.onevideog.editor.ui.common.OvgSectionCard
 import com.onevideog.editor.ui.common.OvgTopBar
 import com.onevideog.editor.ui.home.formatDuration
-import com.onevideog.editor.ui.theme.GlazedOrangeButton
-import com.onevideog.editor.ui.theme.GraphiteButton
+import com.onevideog.editor.ui.theme.PosterButton
+import com.onevideog.editor.ui.theme.PosterSecondaryButton
 
 /** Localized, actionable failure descriptions for the export state machine. */
 @Composable
@@ -235,7 +235,7 @@ fun ExportScreen(
                 onValueChange = { fileName = it },
                 label = { Text(stringResource(R.string.export_output_name)) },
                 singleLine = true,
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                shape = MaterialTheme.shapes.small, // recto (cartaz)
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = MaterialTheme.colorScheme.primary,
                 ),
@@ -272,7 +272,7 @@ fun ExportScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    GraphiteButton(onClick = {
+                    PosterSecondaryButton(onClick = {
                         context.startService(ExportService.cancelIntent(context))
                     }) {
                         Text(stringResource(R.string.cancel))
@@ -292,7 +292,7 @@ fun ExportScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    GraphiteButton(onClick = {
+                    PosterSecondaryButton(onClick = {
                         context.startService(ExportService.cancelIntent(context))
                     }) {
                         Text(stringResource(R.string.cancel))
@@ -315,7 +315,7 @@ fun ExportScreen(
                         stringResource(R.string.export_done_body),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    GraphiteButton(onClick = { ExportBus.reset() }) {
+                    PosterSecondaryButton(onClick = { ExportBus.reset() }) {
                         Text(stringResource(R.string.close))
                     }
                 }
@@ -334,7 +334,7 @@ fun ExportScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    GraphiteButton(onClick = { ExportBus.reset() }) {
+                    PosterSecondaryButton(onClick = { ExportBus.reset() }) {
                         Text(stringResource(R.string.retry))
                     }
                 }
@@ -343,12 +343,12 @@ fun ExportScreen(
                         stringResource(R.string.export_canceled),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    GraphiteButton(onClick = { ExportBus.reset() }) {
+                    PosterSecondaryButton(onClick = { ExportBus.reset() }) {
                         Text(stringResource(R.string.ok))
                     }
                 }
                 else -> {
-                    GlazedOrangeButton(
+                    PosterButton(
                         onClick = {
                             val safe = ExportConfig.sanitizeFileName(fileName)
                             createDocument.launch("$safe.mp4")
@@ -358,7 +358,7 @@ fun ExportScreen(
                     ) {
                         Text(
                             stringResource(R.string.export_start),
-                            color = com.onevideog.editor.ui.theme.OnOrange,
+                            color = MaterialTheme.colorScheme.onPrimary,
                         )
                     }
                 }

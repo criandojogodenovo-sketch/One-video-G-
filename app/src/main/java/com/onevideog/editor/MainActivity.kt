@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -25,10 +26,19 @@ import com.onevideog.editor.ui.export.ExportScreen
 import com.onevideog.editor.ui.home.ProjectsScreen
 import com.onevideog.editor.ui.settings.SettingsScreen
 import com.onevideog.editor.ui.theme.OvgTheme
+import com.onevideog.editor.ui.theme.PosterEditorDeep
+import com.onevideog.editor.ui.theme.PosterPaper
+import com.onevideog.editor.ui.theme.SystemBarsColor
 
 /**
  * Single-activity Compose app. Extends AppCompatActivity so that per-app
  * locales (AppCompatDelegate) work down to API 24 with autoStoreLocales.
+ *
+ * v0.11.0 (cartaz): duas atmosferas por destino — o SHELL (Início, Projetos,
+ * Ajustes) é claro (papel #FAF8F5, vinheta suave); o EDITOR e a EXPORTAÇÃO
+ * são escuros (radial #1D1B1A → #050505). O night mode do AppCompat fica em
+ * NO para os recursos XML (fundo de janela) acompanharem o shell claro; os
+ * ecrãs escuros pintam as barras de sistema através de [SystemBarsColor].
  */
 class MainActivity : AppCompatActivity() {
 
@@ -40,21 +50,15 @@ class MainActivity : AppCompatActivity() {
         applyLocale(settings.language.value)
 
         setContent {
-            // v0.9.3: the identity is DARK — the scheme no longer follows the
-            // system light mode (light onSurface text over the hard-coded
-            // deep-black home canvas was the device report's unreadable
-            // "textos escuros sobre fundo escuro"). The AppCompat delegate
-            // stays in night mode so XML-level surfaces (window background,
-            // dialogs) match the Compose scheme.
-            androidx.compose.runtime.LaunchedEffect(Unit) {
-                AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+            LaunchedEffect(Unit) {
+                // v0.11.0: o shell é claro — os recursos XML (fundo da janela,
+                // barras) seguem o papel; os ecrãs escuros pintam as suas.
+                AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
             }
-            OvgTheme {
-                OvgNavHost(
-                    settings = settings,
-                    applyLocale = { mode -> applyLocale(mode) },
-                )
-            }
+            OvgNavHost(
+                settings = settings,
+                applyLocale = { mode -> applyLocale(mode) },
+            )
         }
     }
 
@@ -75,6 +79,24 @@ val LocalSettings = staticCompositionLocalOf<SettingsRepository> {
     error("SettingsRepository not provided")
 }
 
+/** Atmosfera do shell: papel claro + barras de sistema claras. */
+@Composable
+private fun PosterShell(content: @Composable () -> Unit) {
+    OvgTheme(darkTheme = false) {
+        SystemBarsColor(color = PosterPaper)
+        content()
+    }
+}
+
+/** Atmosfera do editor: escuro + barras de sistema escuras. */
+@Composable
+private fun PosterDark(content: @Composable () -> Unit) {
+    OvgTheme(darkTheme = true) {
+        SystemBarsColor(color = PosterEditorDeep)
+        content()
+    }
+}
+
 @Composable
 private fun OvgNavHost(
     settings: SettingsRepository,
@@ -83,8 +105,8 @@ private fun OvgNavHost(
     val navController = rememberNavController()
     val editorViewModel: EditorViewModel = viewModel()
 
-    // v0.9.2: smooth screen transitions — fade + short slide, 200-350 ms,
-    // GPU-friendly (no shared-element motion, no blur).
+    // Transições suaves entre ecrãs — fade + slide curto, 200-350 ms,
+    // amigas da GPU (sem shared-element, sem blur).
     NavHost(
         navController = navController,
         startDestination = "home",
@@ -98,42 +120,52 @@ private fun OvgNavHost(
         popExitTransition = { fadeOut(tween(180)) + slideOutVertically(tween(220)) { it / 22 } },
     ) {
         composable("home") {
-            ProjectsScreen(
-                onOpenProject = { id -> navController.navigate("editor/$id") },
-                onOpenSettings = { navController.navigate("settings") },
-                viewModel = editorViewModel,
-            )
+            PosterShell {
+                ProjectsScreen(
+                    onOpenProject = { id -> navController.navigate("editor/$id") },
+                    onOpenSettings = { navController.navigate("settings") },
+                    viewModel = editorViewModel,
+                )
+            }
         }
         composable(
             route = "editor/{projectId}",
             arguments = listOf(navArgument("projectId") { }),
         ) { entry ->
             val projectId = entry.arguments?.getString("projectId").orEmpty()
-            EditorScreen(
-                projectId = projectId,
-                viewModel = editorViewModel,
-                onBack = { navController.popBackStack() },
-                onExport = { id -> navController.navigate("export/$id") },
-            )
+            PosterDark {
+                EditorScreen(
+                    projectId = projectId,
+                    viewModel = editorViewModel,
+                    onBack = { navController.popBackStack() },
+                    onExport = { id -> navController.navigate("export/$id") },
+                )
+            }
         }
         composable(
             route = "export/{projectId}",
             arguments = listOf(navArgument("projectId") { }),
         ) { entry ->
             val projectId = entry.arguments?.getString("projectId").orEmpty()
-            ExportScreen(
-                projectId = projectId,
-                viewModel = editorViewModel,
-                settings = settings,
-                onBack = { navController.popBackStack() },
-            )
+            PosterDark {
+                ExportScreen(
+                    projectId = projectId,
+                    viewModel = editorViewModel,
+                    settings = settings,
+                    onBack = { navController.popBackStack() },
+                )
+            }
         }
         composable("settings") {
-            SettingsScreen(
-                settings = settings,
-                onBack = { navController.popBackStack() },
-                onLocaleChanged = { mode -> applyLocale(mode) },
-            )
+            // v0.11.0: os Ajustes abrem a partir do Início — seguem o shell
+            // claro. (Chega ao shell claro no commit das definições.)
+            PosterShell {
+                SettingsScreen(
+                    settings = settings,
+                    onBack = { navController.popBackStack() },
+                    onLocaleChanged = { mode -> applyLocale(mode) },
+                )
+            }
         }
     }
 }

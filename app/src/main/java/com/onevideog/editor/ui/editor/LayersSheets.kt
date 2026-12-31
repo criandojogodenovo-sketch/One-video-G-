@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -86,17 +87,18 @@ internal fun LayersPanel(viewModel: EditorViewModel, onOpenTool: (Tool) -> Unit)
 
     // ---- add layer shortcuts -------------------------------------------------
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedButton(onClick = { videoPicker.launch(arrayOf("video/*")) }) {
+        OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = { videoPicker.launch(arrayOf("video/*")) }) {
             Icon(Icons.Filled.Videocam, contentDescription = null)
             Text(stringResource(R.string.layer_add_video), modifier = Modifier.padding(start = 4.dp))
         }
-        OutlinedButton(onClick = { audioPicker.launch(arrayOf("audio/*")) }) {
+        OutlinedButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = { audioPicker.launch(arrayOf("audio/*")) }) {
             Icon(Icons.Filled.MusicNote, contentDescription = null)
             Text(stringResource(R.string.layer_add_audio), modifier = Modifier.padding(start = 4.dp))
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedButton(
+            shape = androidx.compose.ui.graphics.RectangleShape,
             onClick = { onOpenTool(Tool.TEXT) },
             enabled = viewModel.durationMs > 0,
         ) {
@@ -104,6 +106,7 @@ internal fun LayersPanel(viewModel: EditorViewModel, onOpenTool: (Tool) -> Unit)
             Text(stringResource(R.string.layer_add_text), modifier = Modifier.padding(start = 4.dp))
         }
         OutlinedButton(
+            shape = androidx.compose.ui.graphics.RectangleShape,
             onClick = { onOpenTool(Tool.IMAGE) },
             enabled = viewModel.durationMs > 0,
         ) {
@@ -389,7 +392,7 @@ internal fun KeyframePanel(viewModel: EditorViewModel) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
-    Button(onClick = { viewModel.addKeyframeAtPlayhead(overlay.id) }) {
+    Button(shape = androidx.compose.ui.graphics.RectangleShape, onClick = { viewModel.addKeyframeAtPlayhead(overlay.id) }) {
         Icon(Icons.Filled.Add, contentDescription = null)
         Text(stringResource(R.string.keyframe_add), modifier = Modifier.padding(start = 4.dp))
     }
@@ -480,13 +483,13 @@ internal fun KeyframePanel(viewModel: EditorViewModel) {
                         .weight(1f)
                         .clickable { viewModel.seekTo(keyframe.timeMs) },
                 )
-                TextButton(onClick = {
+                TextButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = {
                     viewModel.moveKeyframe(overlay.id, keyframe.timeMs, keyframe.timeMs - 100)
                 }) { Text("-") }
-                TextButton(onClick = {
+                TextButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = {
                     viewModel.moveKeyframe(overlay.id, keyframe.timeMs, keyframe.timeMs + 100)
                 }) { Text("+") }
-                TextButton(onClick = {
+                TextButton(shape = androidx.compose.ui.graphics.RectangleShape, onClick = {
                     viewModel.removeKeyframe(overlay.id, keyframe.timeMs)
                 }) {
                     Icon(

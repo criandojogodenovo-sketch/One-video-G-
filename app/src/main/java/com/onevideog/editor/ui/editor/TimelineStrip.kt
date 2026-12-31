@@ -107,7 +107,9 @@ fun TimelineStrip(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            // v0.11.0 (cartaz): timeline com contorno 1dp (linha clara).
             .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
             .padding(vertical = 4.dp),
     ) {
         Row(
@@ -427,7 +429,7 @@ private fun ScrubRuler(
             if (spanMs > durationMs) {
                 val deadStart = scale.timeToPx(durationMs)
                 drawRect(
-                    color = androidx.compose.ui.graphics.Color(0x33FF7A00),
+                    color = androidx.compose.ui.graphics.Color(0x33F23A12),
                     topLeft = Offset(deadStart, 0f),
                     size = androidx.compose.ui.geometry.Size(
                         size.width - deadStart,
@@ -440,7 +442,7 @@ private fun ScrubRuler(
                 var guard = 0
                 while (hx < size.width && guard < 600) {
                     drawLine(
-                        color = androidx.compose.ui.graphics.Color(0x55FF7A00),
+                        color = androidx.compose.ui.graphics.Color(0x55F23A12),
                         start = Offset(hx, size.height),
                         end = Offset(hx + size.height, 0f),
                         strokeWidth = 1f,
@@ -459,8 +461,8 @@ private fun ScrubRuler(
                 if (x > size.width) break
                 val isLabel = s % labelStepSeconds == 0
                 drawLine(
-                    color = if (isLabel) androidx.compose.ui.graphics.Color(0xFF8A8D98)
-                    else androidx.compose.ui.graphics.Color(0xFF565964),
+                    color = if (isLabel) androidx.compose.ui.graphics.Color(0xFFC9C3BF)
+                    else androidx.compose.ui.graphics.Color(0xFF6B6560),
                     start = Offset(x, if (isLabel) 6f else size.height - 8f),
                     end = Offset(x, size.height),
                     strokeWidth = 1.5f,
@@ -631,13 +633,13 @@ private fun ClipBlock(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
+                .clip(androidx.compose.ui.graphics.RectangleShape)
                 .then(
                     if (selected) {
                         Modifier.border(
                             width = 2.dp,
                             color = MaterialTheme.colorScheme.primary,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = androidx.compose.ui.graphics.RectangleShape,
                         )
                     } else {
                         Modifier
@@ -683,7 +685,7 @@ private fun ClipBlock(
         // v0.9.4 (BUG 1): the pegs go through the pure TrimDragSession —
         // zero player seeks during the drag, ONE commit + ONE seek at the end.
         if (selected) {
-            val pegShape = RoundedCornerShape(3.dp)
+            val pegShape = androidx.compose.ui.graphics.RectangleShape
             // Left peg: drags the clip START.
             Box(
                 modifier = Modifier
@@ -774,7 +776,7 @@ private fun ClipBlock(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .offset(y = (-22).dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(androidx.compose.ui.graphics.RectangleShape)
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.9f))
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                 ) {
@@ -784,7 +786,7 @@ private fun ClipBlock(
                                 .outputDurationMs(clip.withTrim(trimStartMs, trimEndMs)),
                         ),
                         style = MaterialTheme.typography.labelSmall,
-                        color = com.onevideog.editor.ui.theme.OnOrange,
+                        color = MaterialTheme.colorScheme.onPrimary,
                     )
                 }
             }
