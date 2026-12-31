@@ -8,6 +8,7 @@ import android.os.Build
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,6 +49,7 @@ import com.onevideog.editor.ui.common.OvgSectionCard
 import com.onevideog.editor.ui.common.OvgTopBar
 import com.onevideog.editor.ui.home.formatDuration
 import com.onevideog.editor.ui.theme.PosterButton
+import com.onevideog.editor.ui.theme.PosterEditorVignette
 import com.onevideog.editor.ui.theme.PosterSecondaryButton
 
 /** Localized, actionable failure descriptions for the export state machine. */
@@ -146,7 +148,15 @@ fun ExportScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    // v0.11.1 (BUG 1 — «exportação com texto invisível»): o ecrã segue o
+    // tema ESCURO (MainActivity) mas nunca pintava o fundo — ficava sobre a
+    // janela clara do tema XML (#FAF8F5), com texto claro sobre claro.
+    // A vinheta radial do editor é o fundo canónico deste ecrã escuro.
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(PosterEditorVignette),
+    ) {
         OvgTopBar(title = stringResource(R.string.export_title), onBack = onBack)
 
         Column(

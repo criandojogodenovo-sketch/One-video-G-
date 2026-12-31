@@ -8,8 +8,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 
 /**
  * Flame Editor — identidade "cartaz" (poster), aprovada pelo proprietário
@@ -195,6 +197,14 @@ fun OvgTheme(
  * Barras de sistema por ecrã: o shell claro deixa as barras na cor do papel,
  * o editor/export escuras pintam-nas de #050505. Restaura a cor anterior ao
  * sair (navegação de volta ao shell).
+ *
+ * v0.11.1 (BUG 1 — «barra de estado branca sobre branco»): a COR das barras
+ * nunca foi suficiente — os ÍCONES/timestamp têm de ser ESCUROS numa barra
+ * clara e claros numa escura, senão o tema AppCompat DayNight (sem
+ * windowLightStatusBar) deixa ícones BRANCOS sobre o papel #FAF8F5 e a barra
+ * parece vazia. A aparência segue a luminância da cor pedida (regra pura
+ * [systemBarIconsAreDark], JVM-testada) e é restaurada no dispose — a cor
+ * E os ícones voltam ao estado anterior ao ecrã.
  */
 @Composable
 fun SystemBarsColor(color: Color) {
@@ -202,20 +212,35 @@ fun SystemBarsColor(color: Color) {
     DisposableEffect(view, color) {
         val window = (view.context as? Activity)?.window
         if (window != null) {
+            val insetsController = WindowCompat.getInsetsController(window, view)
             val oldStatus = window.statusBarColor
             val oldNav = window.navigationBarColor
+            val oldStatusIconsDark = insetsController.isAppearanceLightStatusBars
+            val oldNavIconsDark = insetsController.isAppearanceLightNavigationBars
+            val iconsDark = systemBarIconsAreDark(color)
             @Suppress("DEPRECATION")
             window.statusBarColor = color.toArgb()
             @Suppress("DEPRECATION")
             window.navigationBarColor = color.toArgb()
+            insetsController.isAppearanceLightStatusBars = iconsDark
+            insetsController.isAppearanceLightNavigationBars = iconsDark
             onDispose {
                 @Suppress("DEPRECATION")
                 window.statusBarColor = oldStatus
                 @Suppress("DEPRECATION")
                 window.navigationBarColor = oldNav
+                insetsController.isAppearanceLightStatusBars = oldStatusIconsDark
+                insetsController.isAppearanceLightNavigationBars = oldNavIconsDark
             }
         } else {
             onDispose { }
         }
     }
 }
+
+/**
+ * v0.11.1 (BUG 1): verdade quando os ícones das barras de sistema devem ser
+ * ESCUROS — i.e. quando a própria barra é clara (luminância ≥ 0.5). Barra
+ * escura → ícones claros. Pure — JVM-testada por SystemBarsContrastTest.
+ */
+fun systemBarIconsAreDark(barColor: Color): Boolean = barColor.luminance() >= 0.5f
