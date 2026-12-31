@@ -39,6 +39,12 @@
     <string name="in_development_body">This section is being prepared and will arrive in a future update.</string>
     <string name="profile_greeting">Flame Editor</string>
 
+    <!-- v0.11.0 cartaz home -->
+    <string name="home_strip">VIDEO EDITOR / OFFLINE ✦ 2026</string>
+    <string name="home_title_line1">Cut. Create.</string>
+    <string name="home_title_line2">Evolve.</string>
+    <string name="home_recent">Recent</string>
+
     <!-- Common actions -->
     <string name="cancel">Cancel</string>
     <string name="save">Save</string>

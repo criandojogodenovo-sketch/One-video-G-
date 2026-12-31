@@ -39,6 +39,12 @@
     <string name="in_development_body">Esta secção está a ser preparada e chegará numa atualização futura.</string>
     <string name="profile_greeting">Flame Editor</string>
 
+    <!-- v0.11.0 cartaz home -->
+    <string name="home_strip">EDITOR DE VÍDEO / OFFLINE ✦ 2026</string>
+    <string name="home_title_line1">Corta. Cria.</string>
+    <string name="home_title_line2">Evolui.</string>
+    <string name="home_recent">Recentes</string>
+
     <!-- Ações comuns -->
     <string name="cancel">Cancelar</string>
     <string name="save">Guardar</string>

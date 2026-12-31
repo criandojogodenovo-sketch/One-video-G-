@@ -8,6 +8,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,15 +60,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.onevideog.editor.R
@@ -80,9 +82,14 @@ import com.onevideog.editor.ui.theme.BgElevated
 import com.onevideog.editor.ui.theme.EdgeLight
 import com.onevideog.editor.ui.theme.GlazedOrangeButton
 import com.onevideog.editor.ui.theme.GraphiteButton
-import com.onevideog.editor.ui.theme.FlameWordmarkAnimation
+import com.onevideog.editor.ui.theme.NotoSerifItalicFamily
 import com.onevideog.editor.ui.theme.OnOrange
 import com.onevideog.editor.ui.theme.OrangeMid
+import com.onevideog.editor.ui.theme.PosterButton
+import com.onevideog.editor.ui.theme.PosterLine
+import com.onevideog.editor.ui.theme.PosterOrange
+import com.onevideog.editor.ui.theme.PosterPaperVignette
+import com.onevideog.editor.ui.theme.PosterSecondaryButton
 import com.onevideog.editor.ui.theme.TextFaint
 import com.onevideog.editor.ui.theme.clickableNoRipple
 import com.onevideog.editor.ui.theme.litEdge
@@ -96,17 +103,21 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Home shell — v0.9.2 redesign (Nova Editor inspired).
+ * Shell inicial — v0.11.0 (cartaz).
  *
- * Bottom bar: Início | Projetos | (+) | Presets | Perfil.
- * All project flows (create / rename / delete / open) keep the exact same
- * code paths and guards as the previous list screen; only the interface
- * changed:
- *  - v0.5.2 anti-duplication: `creating` set on the FIRST creation trigger
- *    and never reset while this screen stays composed.
- *  - v0.5.6: confirming the new-project dialog creates the internal project
- *    directly (viewModel.newProject -> onOpenProject -> editor/$id).
- *  - "Projeto vazio" kept as a first-class action on the Início tab.
+ * Início: cabeçalho com marca + AJUSTES, faixa "EDITOR DE VÍDEO / OFFLINE
+ * ✦ 2026", título "Corta. Cria. Evolui." (com "Evolui." em serifa itálica e
+ * risco laranja), NOVA COMPOSIÇÃO, PROJETO VAZIO e Recentes por linhas.
+ * Saiu: o logo "OG" (ovg_logo), o banner (ovg_home_banner) e a animação do
+ * wordmark.
+ *
+ * Todos os fluxos de projecto (criar/renomear/apagar/abrir) mantêm os
+ * exactos caminhos de código e guardas anteriores:
+ *  - v0.5.2 anti-duplicação: `creating` no PRIMEIRO gatilho de criação,
+ *    nunca rearmado enquanto o ecrã estiver composto;
+ *  - v0.5.6: confirmar o diálogo de novo projecto cria o projecto interno
+ *    directamente (viewModel.newProject -> onOpenProject -> editor/$id);
+ *  - "Projeto vazio" mantido como acção própria no Início.
  */
 enum class HomeTab { HOME, PROJECTS, PRESETS, PROFILE }
 
@@ -147,22 +158,18 @@ fun ProjectsScreen(
         }
     }
 
+    // v0.11.0: UMA vinheta suave para todo o shell (radial #FFFFFF 45% →
+    // #E9E2DE) — por baixo de todos os separadores.
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    0.0f to BgElevated,
-                    0.30f to BgDeep,
-                    1.0f to BgDeep,
-                ),
-            ),
+            .background(PosterPaperVignette),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = selectedTab,
                 transitionSpec = {
-                    // Fade + short slide, 240 ms in / 160 ms out (spec: 200-350 ms).
+                    // Fade + slide curto, 240 ms in / 160 ms out.
                     (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 20 })
                         .togetherWith(fadeOut(tween(160)))
                 },
@@ -183,7 +190,6 @@ fun ProjectsScreen(
                             }
                         },
                         onOpenSettings = onOpenSettings,
-                        onOpenProfile = { selectedTab = HomeTab.PROFILE },
                         onOpenProjectsTab = { selectedTab = HomeTab.PROJECTS },
                         onOpenProject = onOpenProject,
                     )
@@ -264,264 +270,224 @@ private fun HomeTabContent(
     onNewComposition: () -> Unit,
     onEmptyProject: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenProfile: () -> Unit,
     onOpenProjectsTab: () -> Unit,
     onOpenProject: (String) -> Unit,
 ) {
+    // Sem contentPadding horizontal: a faixa e as linhas das listas vão de
+    // borda a borda; os restantes itens pagam as margens próprias.
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = 18.dp, end = 18.dp, top = 10.dp, bottom = 20.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
     ) {
-        item(key = "header") {
-            HomeHeader(onOpenSettings = onOpenSettings, onOpenProfile = onOpenProfile)
-        }
-        item(key = "banner") { HeroBanner() }
-        item(key = "wordmark") {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                FlameWordmarkAnimation(fontSize = 64.sp)
-            }
-        }
+        item(key = "header") { HomeHeader(onOpenSettings = onOpenSettings) }
+        item(key = "strip") { HomeStrip() }
+        item(key = "title") { HomeTitle() }
         item(key = "newComposition") {
-            GlazedOrangeButton(
+            PosterButton(
                 onClick = onNewComposition,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(start = 20.dp, end = 25.dp, top = 26.dp)
                     .height(58.dp),
-                shape = RoundedCornerShape(20.dp),
             ) {
-                Icon(Icons.Filled.Add, contentDescription = null, tint = OnOrange)
+                Icon(
+                    Icons.Filled.Add,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                )
                 Spacer(Modifier.width(10.dp))
                 Text(
                     stringResource(R.string.new_composition),
                     style = MaterialTheme.typography.labelLarge,
-                    color = OnOrange,
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
+                    color = MaterialTheme.colorScheme.onPrimary,
                 )
             }
         }
         item(key = "emptyProject") {
-            GraphiteButton(
+            PosterSecondaryButton(
                 onClick = onEmptyProject,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp),
+                    .padding(start = 20.dp, end = 22.dp, top = 14.dp)
+                    .height(52.dp),
             ) {
                 Icon(
                     Icons.Filled.VideocamOff,
                     contentDescription = stringResource(R.string.a11y_empty_project),
-                    tint = OrangeMid,
+                    tint = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.empty_project), style = MaterialTheme.typography.labelLarge)
+                Text(
+                    stringResource(R.string.empty_project),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
             }
         }
-        item(key = "projectsCard") {
-            ProjectsSummaryCard(
+        item(key = "recentesHeader") {
+            RecentesHeader(
                 count = projects.size,
                 onOpen = onOpenProjectsTab,
             )
         }
-        item(key = "yourProjectsHeader") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        if (projects.isEmpty()) {
+            item(key = "recentesEmpty") {
                 Text(
-                    stringResource(R.string.your_projects),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    stringResource(R.string.see_all_projects),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = OrangeMid,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onOpenProjectsTab)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    stringResource(R.string.projects_empty_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                 )
             }
+        } else {
+            recentProjectItems(
+                projects = projects.take(4),
+                repository = repository,
+                onOpenProject = onOpenProject,
+            )
         }
-        recentProjectItems(
-            projects = projects.take(4),
-            repository = repository,
-            onOpenProject = onOpenProject,
-            onRename = null,
-            onDelete = null,
-        )
     }
 }
 
-/** Top of the Início tab: logo + name on the left, avatar + settings right. */
+/**
+ * Cabeçalho do Início: marca à esquerda (bloco laranja + FLAME EDITOR em
+ * Inter Tight 800), AJUSTES à direita. Sem avatar, sem imagem de logótipo.
+ */
 @Composable
-private fun HomeHeader(
-    onOpenSettings: () -> Unit,
-    onOpenProfile: () -> Unit,
-) {
+private fun HomeHeader(onOpenSettings: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 6.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(
-            painter = painterResource(R.drawable.ovg_logo),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(38.dp)
-                .softGlow(6.dp, CircleShape, OrangeMid)
-                .clip(CircleShape)
-                .litEdge(CircleShape, topAlpha = 0.35f, bottomAlpha = 0.10f),
-        )
+        // Marca: quadrado laranja + nome — sem imagem de logótipo (o "OG"
+        // e o banner antigos saíram).
+        Box(modifier = Modifier.size(16.dp).background(PosterOrange))
         Spacer(Modifier.width(10.dp))
         Text(
             stringResource(R.string.home_title),
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleLarge,
         )
         Spacer(Modifier.weight(1f))
-        // Avatar → Perfil tab.
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .litEdge(CircleShape, topAlpha = 0.25f, bottomAlpha = 0.08f)
-                .clickableNoRipple(remember { MutableInteractionSource() }, onOpenProfile),
-            contentAlignment = Alignment.Center,
+        PosterSecondaryButton(
+            onClick = onOpenSettings,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                horizontal = 12.dp, vertical = 8.dp,
+            ),
+            shadowOffset = 0.dp,
         ) {
-            Icon(
-                Icons.Filled.Person,
-                contentDescription = stringResource(R.string.a11y_avatar),
-                tint = OrangeMid,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        Spacer(Modifier.width(4.dp))
-        IconButton(onClick = onOpenSettings) {
             Icon(
                 Icons.Filled.Settings,
-                contentDescription = stringResource(R.string.a11y_settings),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                stringResource(R.string.settings),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
             )
         }
     }
 }
 
-/** Feature banner: blurred video + anime scissors, impact phrase on top.
- *  v0.9.3: the subtitle is gone (only "Corta. Cria. Evolui." remains) and
- *  the phrase sits above a darker lower gradient so the scissors art can
- *  never fight the text for readability. */
+/**
+ * Faixa do cartaz: "EDITOR DE VÍDEO / OFFLINE ✦ 2026" entre duas linhas —
+ * mono, maiúsculas, de borda a borda.
+ */
 @Composable
-private fun HeroBanner() {
-    val shape = RoundedCornerShape(22.dp)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(188.dp)
-            .softGlow(14.dp, shape, OrangeMid)
-            .clip(shape)
-            .litEdge(shape, topAlpha = 0.30f, bottomAlpha = 0.05f),
-    ) {
-        Image(
-            painter = painterResource(R.drawable.ovg_home_banner),
-            contentDescription = stringResource(R.string.a11y_banner),
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
+private fun HomeStrip() {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface)
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.00f to Color.Black.copy(alpha = 0.30f),
-                        0.42f to Color.Black.copy(alpha = 0.08f),
-                        0.62f to Color.Black.copy(alpha = 0.55f),
-                        1.00f to Color.Black.copy(alpha = 0.94f),
-                    ),
-                ),
-        )
-        Text(
-            stringResource(R.string.banner_phrase),
-            style = MaterialTheme.typography.displaySmall.copy(
-                fontWeight = FontWeight.Black,
-                fontSize = 30.sp,
-            ),
-            color = Color.White,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 18.dp, end = 18.dp, bottom = 20.dp),
-        )
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                stringResource(R.string.home_strip),
+                style = MaterialTheme.typography.labelSmall,
+                letterSpacing = 2.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
-/** Card that routes to the Projetos tab. */
+/**
+ * Título do cartaz: "Corta. Cria." em Inter Tight 800 e "Evolui." em Noto
+ * Serif Italic com risco laranja por baixo (desenhado atrás do texto).
+ */
 @Composable
-private fun ProjectsSummaryCard(
-    count: Int,
-    onOpen: () -> Unit,
-) {
-    val shape = RoundedCornerShape(20.dp)
-    val interaction = remember { MutableInteractionSource() }
-    Box(
+private fun HomeTitle() {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .pressScale(interaction)
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    0.0f to MaterialTheme.colorScheme.surfaceVariant,
-                    1.0f to MaterialTheme.colorScheme.surface,
-                ),
-            )
-            .litEdge(shape)
-            .clickableNoRipple(interaction, onOpen),
+            .padding(start = 20.dp, end = 20.dp, top = 26.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Text(
+            stringResource(R.string.home_title_line1),
+            style = MaterialTheme.typography.displayLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Box {
+            // Risco laranja — atrás do texto, pela zona inferior da palavra.
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF2A1D0B))
-                    .litEdge(CircleShape, topAlpha = 0.22f, bottomAlpha = 0.06f),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.Folder, contentDescription = null, tint = OrangeMid)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    stringResource(R.string.projects_card_title),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    stringResource(R.string.projects_card_body),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    count.toString(),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = OrangeMid,
-                )
-                Icon(
-                    Icons.Filled.ChevronRight,
-                    contentDescription = null,
-                    tint = TextFaint,
-                )
-            }
+                    .matchParentSize()
+                    .drawBehind {
+                        drawRect(
+                            color = PosterOrange,
+                            topLeft = Offset(0f, size.height * 0.72f),
+                            size = Size(size.width, size.height * 0.17f),
+                        )
+                    },
+            )
+            Text(
+                stringResource(R.string.home_title_line2),
+                style = MaterialTheme.typography.displayLarge.copy(
+                    fontFamily = NotoSerifItalicFamily,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
+    }
+}
+
+/** Cabeçalho de secção "RECENTES" + VER TODOS. */
+@Composable
+private fun RecentesHeader(count: Int, onOpen: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 30.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.home_recent).uppercase(),
+            style = MaterialTheme.typography.labelMedium,
+            letterSpacing = 1.5.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        // Toque mínimo 48dp: área de toque generosa, texto mono.
+        Text(
+            stringResource(R.string.see_all_projects).uppercase(),
+            style = MaterialTheme.typography.labelMedium,
+            letterSpacing = 1.5.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .clickable(onClick = onOpen)
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+        )
+    }
+    if (count > 0) {
+        HorizontalDivider(thickness = 1.dp, color = PosterLine)
     }
 }
 
@@ -591,28 +557,129 @@ private fun ProjectsTabContent(
     }
 }
 
-/** Recent list for the Início tab (no menu — full management lives in Projetos). */
+/** Lista de recentes do Início — linhas separadas, sem cartões. */
 private fun LazyListScope.recentProjectItems(
     projects: List<OvgProject>,
     repository: ProjectRepository,
     onOpenProject: (String) -> Unit,
-    onRename: ((OvgProject) -> Unit)?,
-    onDelete: ((OvgProject) -> Unit)?,
 ) {
     items(projects, key = { "recent_" + it.id }) { project ->
-        ProjectCard(
+        ProjectRow(
             project = project,
             repository = repository,
             onOpen = { onOpenProject(project.id) },
-            onRename = { onRename?.invoke(project) },
-            onDelete = { onDelete?.invoke(project) },
-            showMenu = onRename != null,
+            showMenu = false,
         )
+        HorizontalDivider(thickness = 1.dp, color = PosterLine)
     }
 }
 
-// ------------------------------------------------------------------ cards
+/**
+ * v0.11.0: linha de projecto do cartaz — sem cartão, sem cantos: conteúdo +
+ * hairline por baixo. Toque mínimo 64dp de altura.
+ */
+@Composable
+private fun ProjectRow(
+    project: OvgProject,
+    repository: ProjectRepository,
+    onOpen: () -> Unit,
+    showMenu: Boolean,
+    onRename: () -> Unit = {},
+    onDelete: () -> Unit = {},
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val thumbFile = remember(project.id, project.updatedAtEpochMs) {
+        repository.homeThumbnailFile(project.id)
+    }
+    val dateText = remember(project.updatedAtEpochMs) {
+        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+            .format(Date(project.updatedAtEpochMs))
+    }
+    val interaction = remember { MutableInteractionSource() }
 
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clickableNoRipple(interaction, onOpen)
+            .padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 56.dp, height = 40.dp)
+                .border(1.dp, PosterLine),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (thumbFile != null && thumbFile.exists()) {
+                Thumbnail(file = thumbFile)
+            } else {
+                Icon(
+                    Icons.Filled.Videocam,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                project.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+            Text(
+                stringResource(
+                    R.string.clips_and_duration,
+                    project.clips.size,
+                    formatDuration(ProjectMath.projectDurationMs(project)),
+                ) + " · " + dateText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+        if (showMenu) {
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(
+                        Icons.Filled.MoreVert,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.rename_project)) },
+                        leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onRename()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.delete)) },
+                        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onDelete()
+                        },
+                    )
+                }
+            }
+        } else {
+            Icon(
+                Icons.Filled.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Cartão antigo do separador Projetos (migrado para linha no commit seguinte). */
 @Composable
 private fun ProjectCard(
     project: OvgProject,
@@ -637,10 +704,10 @@ private fun ProjectCard(
         modifier = Modifier
             .fillMaxWidth()
             .pressScale(interaction, pressedScale = 0.98f)
-            .softGlow(6.dp, shape, Color.Black)
+            .softGlow(6.dp, shape, androidx.compose.ui.graphics.Color.Black)
             .clip(shape)
             .background(
-                Brush.verticalGradient(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
                     0.0f to MaterialTheme.colorScheme.surfaceVariant,
                     1.0f to MaterialTheme.colorScheme.surface,
                 ),
@@ -731,7 +798,7 @@ private fun ProjectCard(
     }
 }
 
-/** Async thumbnail decode (same behaviour as the previous list). */
+/** Decode assíncrono da miniatura (mesmo comportamento da lista anterior). */
 @Composable
 private fun Thumbnail(file: File) {
     var imageBitmap by remember(file.absolutePath) {
@@ -754,7 +821,7 @@ private fun Thumbnail(file: File) {
 
 // ------------------------------------------------------------------ placebos
 
-/** Presets / Perfil — honest placeholder screens ("Em desenvolvimento"). */
+/** Presets / Perfil — ecrãs placeholder honestos (removidos no commit seguinte). */
 @Composable
 private fun InDevelopmentTabContent(
     icon: (@Composable () -> Unit)? = null,
@@ -770,17 +837,8 @@ private fun InDevelopmentTabContent(
         Box(
             modifier = Modifier
                 .size(72.dp)
-                .softGlow(10.dp, CircleShape, OrangeMid)
                 .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.surfaceVariant,
-                            MaterialTheme.colorScheme.surface,
-                        ),
-                    ),
-                )
-                .litEdge(CircleShape, topAlpha = 0.28f, bottomAlpha = 0.08f),
+                .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
             if (profile) {
@@ -810,7 +868,7 @@ private fun InDevelopmentTabContent(
 
 // ------------------------------------------------------------------ bottom bar
 
-/** Bottom bar: Início | Projetos | (+) | Presets | Perfil. */
+/** Barra inferior: Início | Projetos | (+) | Presets | Perfil (v0.9.2, transitória). */
 @Composable
 private fun OvgBottomBar(
     selected: HomeTab,
@@ -823,17 +881,16 @@ private fun OvgBottomBar(
             .fillMaxWidth()
             .height(84.dp),
     ) {
-        // Pill surface.
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
                 .fillMaxWidth()
                 .height(60.dp)
-                .softGlow(10.dp, barShape, Color.Black)
+                .softGlow(10.dp, barShape, androidx.compose.ui.graphics.Color.Black)
                 .clip(barShape)
                 .background(
-                    Brush.verticalGradient(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
                         0.0f to MaterialTheme.colorScheme.surfaceVariant,
                         1.0f to MaterialTheme.colorScheme.surface,
                     ),
@@ -879,7 +936,7 @@ private fun OvgBottomBar(
                 )
             }
         }
-        // Central (+) — glazed orange, slightly overhanging the pill.
+        // Central (+) — cria composição (mesma guarda anti-duplicação).
         GlazedOrangeButton(
             onClick = onNewComposition,
             modifier = Modifier
@@ -909,7 +966,7 @@ private fun BottomItem(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val tint = if (selected) OrangeMid else TextFaint
+    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         modifier = modifier
             .clickableNoRipple(remember { MutableInteractionSource() }, onClick)

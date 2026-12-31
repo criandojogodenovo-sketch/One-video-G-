@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Light-theme window background; values-night carries the dark one. -->
-    <color name="ovg_window_background">#F7F5F2</color>
+    <!-- v0.11.0 cartaz: o shell é claro (papel branco quente). Os ecrãs
+         escuros (editor/exportação) pintam as suas barras via
+         SystemBarsColor no código Compose. -->
+    <color name="ovg_window_background">#FAF8F5</color>
 </resources>
