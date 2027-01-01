@@ -16,7 +16,7 @@ permissions:
 
 env:
   # v0.12.0 (ronda de INTERFACE): matches versionName/versionCode 34 in app/build.gradle.kts.
-  APP_VERSION: "0.12.0.1"
+  APP_VERSION: "0.12.1"
 
 jobs:
   release:
