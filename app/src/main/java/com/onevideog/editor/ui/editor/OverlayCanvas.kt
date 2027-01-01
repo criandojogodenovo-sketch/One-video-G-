@@ -55,6 +55,7 @@ import com.onevideog.editor.editor.AnimatedTextLayout
 import com.onevideog.editor.editor.CameraMath
 import com.onevideog.editor.editor.ExpandedOverlays
 import com.onevideog.editor.editor.GizmoMath
+import com.onevideog.editor.editor.GizmoGeometry
 import com.onevideog.editor.editor.KeyframeEvaluator
 import com.onevideog.editor.editor.OverlayBitmapRenderer
 import com.onevideog.editor.editor.OverlayLayout
@@ -745,13 +746,28 @@ internal fun OverlayLayer(
                             base = KeyframeEvaluator.evaluate(
                                 hitTarget, currentPlayhead.value,
                             )
-                            mode = when {
-                                selectedChrome.isInDeleteZone(down.position, zoneR) ->
-                                    GestureMode.DELETE
-                                selectedChrome.isInRotateZone(down.position, zoneR) ->
-                                    GestureMode.ROTATE
-                                selectedChrome.isInScaleZone(down.position, zoneR) ->
-                                    GestureMode.SCALE
+                            // v0.12.1 (RONDA 4, PONTO 9 — «gizmos como num
+                            // motor de jogo»): ONE pure hit-test decides
+                            // which handle owns the finger — the touch is
+                            // taken into the chrome box's LOCAL (rotated)
+                            // frame and classified by [GizmoGeometry.zoneAt]:
+                            // the RED X arrow (axis-locked move), the GREEN Y
+                            // arrow, the rotation ARC, one of the FOUR
+                            // proportional corners, the SEPARATE delete chip,
+                            // or the FREE body drag. Every handle's zone is
+                            // 48 dp wide and the handles sit OUTSIDE the box
+                            // on stems — a tiny layer still shows and hits
+                            // every handle.
+                            mode = when (selectedChrome.zoneOf(down.position, zoneR)) {
+                                GizmoGeometry.Zone.DELETE -> GestureMode.DELETE
+                                GizmoGeometry.Zone.ROTATE -> GestureMode.ROTATE
+                                GizmoGeometry.Zone.RESIZE_NW,
+                                GizmoGeometry.Zone.RESIZE_NE,
+                                GizmoGeometry.Zone.RESIZE_SW,
+                                GizmoGeometry.Zone.RESIZE_SE,
+                                -> GestureMode.SCALE
+                                GizmoGeometry.Zone.MOVE_X -> GestureMode.MOVE_AXIS_X
+                                GizmoGeometry.Zone.MOVE_Y -> GestureMode.MOVE_AXIS_Y
                                 else -> GestureMode.MOVE
                             }
                             if (mode == GestureMode.ROTATE) {
@@ -829,16 +845,40 @@ internal fun OverlayLayer(
                                             x = (base.x + pan.x / w).coerceIn(0f, 1f),
                                             y = (base.y + pan.y / h).coerceIn(0f, 1f),
                                         )
+                                        // v0.12.1 (PONTO 9): the axis arrows LOCK
+                                        // the layer's own axis — the finger's
+                                        // drag projected onto the overlay's
+                                        // ROTATED axis; the other coordinate
+                                        // never moves (however the layer is
+                                        // rotated).
+                                        GestureMode.MOVE_AXIS_X -> base.copy(
+                                            x = (base.x + GizmoGeometry.projectedAxisDelta(
+                                                pan.x, pan.y,
+                                                selectedChrome!!.transform.rotationDeg,
+                                                GizmoGeometry.Axis.X,
+                                            ) / w).coerceIn(0f, 1f),
+                                        )
+                                        GestureMode.MOVE_AXIS_Y -> base.copy(
+                                            y = (base.y + GizmoGeometry.projectedAxisDelta(
+                                                pan.x, pan.y,
+                                                selectedChrome!!.transform.rotationDeg,
+                                                GizmoGeometry.Axis.Y,
+                                            ) / h).coerceIn(0f, 1f),
+                                        )
                                         GestureMode.SCALE -> {
                                             val dist = distance(
                                                 selectedChrome!!.centerX,
                                                 selectedChrome.centerY,
                                                 pointer,
                                             )
+                                            // v0.12.1 (PONTO 9): the FOUR corner
+                                            // pegs resize PROPORTIONALLY — the
+                                            // shared, JVM-tested pure ratio
+                                            // (uniform scale, aspect locked).
                                             base.copy(
-                                                scale = (base.scale *
-                                                    (dist / scaleStart.coerceAtLeast(1f)))
-                                                    .coerceIn(0.05f, 1.6f),
+                                                scale = GizmoGeometry.proportionalScale(
+                                                    base.scale, scaleStart, dist,
+                                                ),
                                             )
                                         }
                                         GestureMode.ROTATE -> {
@@ -1036,7 +1076,9 @@ private fun TextBlockContent(
     }
 }
 
-private enum class GestureMode { IDLE, MOVE, SCALE, ROTATE, DELETE }
+private enum class GestureMode {
+    IDLE, MOVE, MOVE_AXIS_X, MOVE_AXIS_Y, SCALE, ROTATE, DELETE
+}
 
 private fun distance(x: Float, y: Float, point: Offset): Float =
     kotlin.math.hypot((point.x - x).toDouble(), (point.y - y).toDouble()).toFloat()
@@ -1075,6 +1117,28 @@ private fun PlacedOverlay.scaleHandlePos(): Offset =
 private fun PlacedOverlay.deleteHandlePos(zone: Float): Offset =
     toCanvas(Offset(widthPx / 2f, -heightPx / 2f))
 
+/**
+ * v0.12.1 (RONDA 4, PONTO 9): the touch taken into the box's LOCAL frame
+ * (its own rotation undone) and classified by the pure
+ * [GizmoGeometry.zoneAt] — the game-engine handle set (arrows, arc, four
+ * corners, separated delete, free body).
+ */
+internal fun PlacedOverlay.zoneOf(touch: Offset, zoneRadiusPx: Float): GizmoGeometry.Zone {
+    val rad = Math.toRadians(transform.rotationDeg.toDouble())
+    val cosR = kotlin.math.cos(rad).toFloat()
+    val sinR = kotlin.math.sin(rad).toFloat()
+    val dx = touch.x - centerX
+    val dy = touch.y - centerY
+    val localX = dx * cosR + dy * sinR
+    val localY = -dx * sinR + dy * cosR
+    return GizmoGeometry.zoneAt(
+        localX, localY,
+        halfW = widthPx / 2f,
+        halfH = heightPx / 2f,
+        zoneRadiusPx = zoneRadiusPx,
+    )
+}
+
 private fun PlacedOverlay.isInRotateZone(point: Offset, zone: Float): Boolean =
     distanceTo(rotateHandlePos(zone)) <= zone
 
@@ -1091,23 +1155,46 @@ private fun PlacedOverlay.distanceTo(point: Offset): Float =
     ).toFloat()
 
 /**
- * Selection chrome: bounds, rotation stem + knob (top-centre), delete chip
- * (top-right) and scale corner (bottom-right). Editor-only — never exported.
+ * Selection chrome — v0.12.1 (RONDA 4, PONTO 9) the GAME-ENGINE gizmo set
+ * (editor-only, never exported):
  *
- * v0.4.0: [interactive] == false (locked layer) draws ONLY the bounds, in a
- * dimmed accent, without the handles — a locked layer rejects every gesture,
- * so dead handles would only invite taps that do nothing.
+ *  - a RED horizontal arrow from the box's right edge (drags move along
+ *    the layer's X axis ONLY);
+ *  - a GREEN vertical arrow from the top edge (Y axis only);
+ *  - a ROTATION knob above the green arrow with an ARC and a curved-arrow
+ *    icon (NEVER an X);
+ *  - FOUR proportional corner pegs;
+ *  - the DELETE chip (the only X in the set) SEPARATE from everything,
+ *    diagonally past the NE corner;
+ *  - the box outline for free dragging.
+ *
+ * Every handle is drawn at the position [GizmoGeometry.localHandles] gives
+ * the hit-test — what you SEE is what you TOUCH — and the handles sit on
+ * stems OUTSIDE the box, so even a tiny layer shows every handle with its
+ * full 48 dp touch zone. Locked layers draw bounds-only chrome (v0.4.0 —
+ * E3: inert handles only invite dead taps).
+ *
+ * The legacy single-corner scale knob, top-centre rotate stem and in-box
+ * delete chip are kept above as private helpers (no function disappears);
+ * the drawing now consumes the GizmoGeometry layout exclusively.
  */
 private fun DrawScope.drawSelectionChrome(placed: PlacedOverlay, interactive: Boolean) {
-    // v0.12.0 (chama): the gizmo accent follows the app's destaque
-    // #F23A12 (was the old glazed orange #FF7A00).
     val accent = Color(0xFFF23A12)
-    val zone = 24.dp.toPx()
+    // v0.12.1 (PONTO 9): the game-engine axis convention — RED = X axis,
+    // GREEN = Y axis.
+    val axisXColor = Color(0xFFE53935)
+    val axisYColor = Color(0xFF43A047)
+    val zone = GizmoGeometry.TOUCH_RADIUS_DP.dp.toPx()
     val handleR = zone * 0.5f
-    val left = placed.centerX - placed.widthPx / 2f
-    val top = placed.centerY - placed.heightPx / 2f
+    val cx = placed.centerX
+    val cy = placed.centerY
+    val halfW = placed.widthPx / 2f
+    val halfH = placed.heightPx / 2f
+    val h = GizmoGeometry.localHandles(halfW, halfH, zone)
+    val left = cx - halfW
+    val top = cy - halfH
     withTransform({
-        rotate(degrees = placed.transform.rotationDeg, pivot = Offset(placed.centerX, placed.centerY))
+        rotate(degrees = placed.transform.rotationDeg, pivot = Offset(cx, cy))
     }) {
         drawRoundRect(
             color = if (interactive) accent else accent.copy(alpha = 0.5f),
@@ -1116,29 +1203,117 @@ private fun DrawScope.drawSelectionChrome(placed: PlacedOverlay, interactive: Bo
             cornerRadius = CornerRadius(8f, 8f),
             style = Stroke(width = 2.5f),
         )
+        if (!interactive) return@withTransform
+        // ---- RED horizontal arrow (axis-locked X) ----
+        val xTip = Offset(cx + h.moveX.first, cy)
+        drawLine(
+            color = axisXColor,
+            start = Offset(cx + halfW, cy),
+            end = xTip - Offset(handleR * 0.8f, 0f),
+            strokeWidth = 3f,
+        )
+        drawArrowHead(axisXColor, xTip, directionRad = 0f, sizePx = handleR * 1.1f)
+        // ---- GREEN vertical arrow (axis-locked Y) ----
+        val yTip = Offset(cx, cy + h.moveY.second)
+        drawLine(
+            color = axisYColor,
+            start = Offset(cx, cy - halfH),
+            end = yTip + Offset(0f, handleR * 0.8f),
+            strokeWidth = 3f,
+        )
+        drawArrowHead(
+            axisYColor, yTip,
+            directionRad = (-Math.PI / 2.0).toFloat(),
+            sizePx = handleR * 1.1f,
+        )
+        // ---- Rotation knob: ring + ARC with a curved-arrow icon ----
+        // (NEVER an X — the delete chip is the only X.)
+        val knob = Offset(cx, cy + h.rotate.second)
+        drawLine(color = accent, start = Offset(cx, cy - halfH), end = knob, strokeWidth = 2.5f)
+        drawCircle(color = Color(0xCC1B1C22), radius = handleR, center = knob)
+        drawCircle(color = accent, radius = handleR, center = knob, style = Stroke(width = 2.5f))
+        drawCurvedArrowIcon(knob, handleR, accent)
+        // ---- FOUR proportional corner pegs ----
+        for ((px, py) in listOf(h.nw, h.ne, h.sw, h.se)) {
+            val c = Offset(cx + px, cy + py)
+            drawCircle(color = Color(0xCC1B1C22), radius = handleR * 0.7f, center = c)
+            drawCircle(
+                color = accent,
+                radius = handleR * 0.7f,
+                center = c,
+                style = Stroke(width = 2.5f),
+            )
+            drawCircle(color = accent, radius = handleR * 0.2f, center = c)
+        }
+        // ---- The SEPARATE delete chip (the only X) ----
+        val del = Offset(cx + h.delete.first, cy + h.delete.second)
+        drawCircle(color = Color(0xCCB3261E), radius = handleR, center = del)
+        drawLine(
+            Color.White,
+            del + Offset(-handleR * 0.4f, -handleR * 0.4f),
+            del + Offset(handleR * 0.4f, handleR * 0.4f),
+            3f,
+        )
+        drawLine(
+            Color.White,
+            del + Offset(-handleR * 0.4f, handleR * 0.4f),
+            del + Offset(handleR * 0.4f, -handleR * 0.4f),
+            3f,
+        )
     }
-    if (!interactive) return
-    // Rotation stem + knob (above the top edge centre, rotates with the box).
-    val knob = placed.rotateHandlePos(zone)
-    val topCenter = placed.toCanvas(Offset(0f, -placed.heightPx / 2f))
-    drawLine(
-        color = accent,
-        start = topCenter,
-        end = knob,
-        strokeWidth = 2.5f,
+}
+
+/** A filled triangular arrow head pointing along [directionRad]. */
+private fun DrawScope.drawArrowHead(
+    color: Color,
+    tip: Offset,
+    directionRad: Float,
+    sizePx: Float,
+) {
+    val dx = kotlin.math.cos(directionRad.toDouble()).toFloat()
+    val dy = kotlin.math.sin(directionRad.toDouble()).toFloat()
+    val nx = -dy
+    val ny = dx
+    val base = tip - Offset(dx * sizePx, dy * sizePx)
+    val path = androidx.compose.ui.graphics.Path().apply {
+        moveTo(tip.x, tip.y)
+        lineTo(base.x + nx * sizePx * 0.6f, base.y + ny * sizePx * 0.6f)
+        lineTo(base.x - nx * sizePx * 0.6f, base.y - ny * sizePx * 0.6f)
+        close()
+    }
+    drawPath(path, color)
+}
+
+/**
+ * The rotation icon: an ARC sweeping most of the knob with a small arrow
+ * head at its end — a CURVED arrow (never the crossing lines of an X).
+ */
+private fun DrawScope.drawCurvedArrowIcon(
+    centre: Offset,
+    knobR: Float,
+    color: Color,
+) {
+    val arcR = knobR * 0.55f
+    val startAngle = -60f
+    val sweep = 280f
+    val rect = androidx.compose.ui.geometry.Rect(
+        centre.x - arcR, centre.y - arcR, centre.x + arcR, centre.y + arcR,
     )
-    drawCircle(color = Color(0xCC1B1C22), radius = handleR, center = knob)
-    drawCircle(color = accent, radius = handleR, center = knob, style = Stroke(width = 2.5f))
-    drawLine(accent, knob + Offset(-handleR * 0.35f, -handleR * 0.35f), knob + Offset(handleR * 0.35f, handleR * 0.35f), 3f)
-    drawLine(accent, knob + Offset(-handleR * 0.35f, handleR * 0.35f), knob + Offset(handleR * 0.35f, -handleR * 0.35f), 3f)
-    // Delete chip (top-right corner).
-    val del = placed.deleteHandlePos(zone)
-    drawCircle(color = Color(0xCCB3261E), radius = handleR, center = del)
-    drawLine(Color.White, del + Offset(-handleR * 0.4f, -handleR * 0.4f), del + Offset(handleR * 0.4f, handleR * 0.4f), 3f)
-    drawLine(Color.White, del + Offset(-handleR * 0.4f, handleR * 0.4f), del + Offset(handleR * 0.4f, -handleR * 0.4f), 3f)
-    // Scale corner (bottom-right).
-    val scl = placed.scaleHandlePos()
-    drawCircle(color = Color(0xCC1B1C22), radius = handleR, center = scl)
-    drawCircle(color = accent, radius = handleR, center = scl, style = Stroke(width = 2.5f))
-    drawCircle(color = accent, radius = handleR * 0.35f, center = scl)
+    drawArc(
+        color = color,
+        startAngle = startAngle,
+        sweepAngle = sweep,
+        useCenter = false,
+        topLeft = rect.topLeft,
+        size = rect.size,
+        style = Stroke(width = 2.5f),
+    )
+    // The head at the arc's END angle (startAngle + sweep = 220°).
+    val headAngleRad = Math.toRadians((startAngle + sweep).toDouble())
+    val endX = centre.x + arcR * kotlin.math.cos(headAngleRad).toFloat()
+    val endY = centre.y + arcR * kotlin.math.sin(headAngleRad).toFloat()
+    // Tangent direction of the arc at its end (perpendicular to the
+    // radius, sweeping positive): rotate the radius by +90°.
+    val tangentRad = headAngleRad + Math.PI / 2.0
+    drawArrowHead(color, Offset(endX, endY), tangentRad.toFloat(), knobR * 0.45f)
 }

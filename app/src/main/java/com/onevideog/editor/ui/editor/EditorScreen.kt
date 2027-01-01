@@ -274,6 +274,10 @@ fun EditorScreen(
         val stageContent: @Composable () -> Unit = {
             // v0.5.1: the preview stage (black background + overlay layer +
             // audio preview) exists for EVERY project — empty ones included.
+            // v0.12.1 (RONDA 4, PONTO 9 — «seleccionar não pode encolher o
+            // preview»): the stage is a Box the panel OVERLAYS at its bottom
+            // edge — selecting a layer NEVER re-measures/shrinks the preview.
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             PreviewStage(viewModel = viewModel)
             if (project.clips.isEmpty() && project.overlays.isEmpty() && project.audioClips.isEmpty()) {
                 // Hint only — drawn over the black stage, not replacing it.
@@ -291,17 +295,20 @@ fun EditorScreen(
                     )
                 }
             }
-        }
-        val chromeBelow: @Composable () -> Unit = {
-            // v0.4.0 (Etapa E1/E4): contextual transform panel for the selected
-            // text/image layer. Inline (not modal) so the preview element stays
-            // visible and touchable; collapsed to one row until expanded; its
-            // commits go through the same updateOverlay path as the gizmos (one
-            // undo step per control) and never rebuild the player or effects.
+            // The contextual transform panel OVERLAYS the stage (bottom
+            // edge) — compact (one collapsed row) and never shrinking the
+            // preview; it disappears with the selection.
             TransformQuickPanel(
                 viewModel = viewModel,
                 onOpenEditor = { activeTool = it },
+                modifier = Modifier.align(Alignment.BottomCenter),
             )
+            }
+        }
+        val chromeBelow: @Composable () -> Unit = {
+            // v0.12.1 (PONTO 9): the transform panel moved INTO the stage box
+            // (as a bottom overlay) — see stageContent above; selecting a
+            // layer can never shrink the preview by growing the chrome below.
 
             // Transport bar: play/pause + seek + project time, BELOW the canvas.
             // The preview area stays free for selecting/manipulating overlays.
