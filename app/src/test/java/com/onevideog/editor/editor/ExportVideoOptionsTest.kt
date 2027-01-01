@@ -142,123 +142,138 @@ class ExportVideoOptionsTest {
 }
 
 /**
- * v0.12.0 — the exported-file VERIFICATION (the pure checks of the file's
- * own metadata: resolution/fps/codec/bitrate real).
+ * v0.12.0 → PR#34 — the exported-file VERIFICATION (pure): the codec from
+ * the VIDEO TRACK (video/avc|video/hevc), FPS/bitrate as WARNINGS (never
+ * discard a playable file), resolution/codec as the only failures.
  */
 class ExportVideoVerificationTest {
 
-    private fun ok10s() = 10_000L to 100_000_000L
+    private fun facts(
+        w: Int = 1920,
+        h: Int = 1080,
+        rot: Int = 0,
+        codec: String = "video/avc",
+        fps: Float? = 30f,
+        bitrate: Long = 12_000_000L,
+        dur: Long = 10_000L,
+        size: Long = 100_000_000L,
+    ) = ExportVideoVerification.EncodedFacts(
+        width = w, height = h, rotation = rot, trackCodec = codec,
+        trackFps = fps, bitrate = bitrate, durationMs = dur, fileSizeBytes = size,
+    )
 
     @Test
-    fun `ficheiro conforme - tudo passa`() {
-        val (dur, size) = ok10s()
-        val (ok, detail) = ExportVideoVerification.verifyEncoded(
-            requestedWidthHeight = 1080,
-            requestedHeight = 1080,
-            requestedFps = 30,
-            requestedCodecMime = androidx.media3.common.MimeTypes.VIDEO_H264,
-            realWidth = 1920,
-            realHeight = 1080,
-            realRotation = 0,
-            realFps = 30f,
-            realCodec = "avc1.640028",
-            realBitrate = 12_000_000L,
-            durationMs = dur,
-            fileSizeBytes = size,
-            requestedBitrateBps = 12_000_000L,
+    fun `ficheiro conforme - tudo passa, sem avisos`() {
+        val v = ExportVideoVerification.verify(
+            facts(), 1080, 30, androidx.media3.common.MimeTypes.VIDEO_H264, 12_000_000L,
         )
-        assertTrue(detail, ok)
+        assertTrue(v.detail, v.ok)
+        assertTrue(v.warnings.isEmpty())
     }
 
     @Test
-    fun `resolucao errada falha`() {
-        val (dur, size) = ok10s()
-        val (ok, detail) = ExportVideoVerification.verifyEncoded(
-            requestedWidthHeight = 720,
-            requestedHeight = 1080,
-            requestedFps = 30,
-            requestedCodecMime = androidx.media3.common.MimeTypes.VIDEO_H264,
-            realWidth = 1280,
-            realHeight = 720,
-            realRotation = 0,
-            realFps = 30f,
-            realCodec = "avc1",
-            realBitrate = 12_000_000L,
-            durationMs = dur,
-            fileSizeBytes = size,
-            requestedBitrateBps = 12_000_000L,
+    fun `o codec vem da FAIXA - video avc e video hevc sao os nomes reais`() {
+        // PR#34 (ponto 1): o que o MediaExtractor devolve de verdade.
+        val avc = ExportVideoVerification.verify(
+            facts(codec = "video/avc"), 1080, 30,
+            androidx.media3.common.MimeTypes.VIDEO_H264, 12_000_000L,
         )
-        assertFalse(ok)
-        assertTrue(detail.contains("res:"))
+        assertTrue(avc.detail, avc.ok)
+        val hevc = ExportVideoVerification.verify(
+            facts(codec = "video/hevc"), 1080, 30,
+            androidx.media3.common.MimeTypes.VIDEO_H265, 12_000_000L,
+        )
+        assertTrue(hevc.detail, hevc.ok)
+        // O container-level "video/mp4" (o que o MIMETYPE do retriever
+        // devolvia) NÃO casa com nada — era o bug do ponto 1.
+        val mp4 = ExportVideoVerification.verify(
+            facts(codec = "video/mp4"), 1080, 30,
+            androidx.media3.common.MimeTypes.VIDEO_H264, 12_000_000L,
+        )
+        assertFalse(mp4.ok)
     }
 
     @Test
-    fun `fps fora de +-1 falha`() {
-        val (dur, size) = ok10s()
-        val (ok, detail) = ExportVideoVerification.verifyEncoded(
-            requestedWidthHeight = 1080,
-            requestedHeight = 1080,
-            requestedFps = 60,
-            requestedCodecMime = androidx.media3.common.MimeTypes.VIDEO_H264,
-            realWidth = 1920,
-            realHeight = 1080,
-            realRotation = 0,
-            realFps = 48f,
-            realCodec = "avc1",
-            realBitrate = 12_000_000L,
-            durationMs = dur,
-            fileSizeBytes = size,
-            requestedBitrateBps = 12_000_000L,
+    fun `codec errado FALHA`() {
+        val v = ExportVideoVerification.verify(
+            facts(codec = "video/avc"), 1080, 30,
+            androidx.media3.common.MimeTypes.VIDEO_H265, 12_000_000L,
         )
-        assertFalse(ok)
-        assertTrue(detail.contains("fps:"))
+        assertFalse(v.ok)
+        assertTrue(v.detail.contains("codec:"))
     }
 
     @Test
-    fun `fps 59_94 vs 60 passa (tolerancia +-1)`() {
-        val (dur, size) = ok10s()
-        val (ok, _) = ExportVideoVerification.verifyEncoded(
-            requestedWidthHeight = 1080,
-            requestedHeight = 1080,
-            requestedFps = 60,
-            requestedCodecMime = androidx.media3.common.MimeTypes.VIDEO_H264,
-            realWidth = 1920,
-            realHeight = 1080,
-            realRotation = 0,
-            realFps = 59.94f,
-            realCodec = "avc1",
-            realBitrate = 12_000_000L,
-            durationMs = dur,
-            fileSizeBytes = size,
-            requestedBitrateBps = 12_000_000L,
+    fun `resolucao errada FALHA`() {
+        val v = ExportVideoVerification.verify(
+            facts(w = 1280, h = 720), 1080, 30,
+            androidx.media3.common.MimeTypes.VIDEO_H264, 12_000_000L,
         )
-        assertTrue(ok)
+        assertFalse(v.ok)
+        assertTrue(v.detail.contains("res:"))
     }
 
     @Test
-    fun `codec errado falha`() {
-        val (dur, size) = ok10s()
-        val (ok, detail) = ExportVideoVerification.verifyEncoded(
-            requestedWidthHeight = 1080,
-            requestedHeight = 1080,
-            requestedFps = 30,
-            requestedCodecMime = androidx.media3.common.MimeTypes.VIDEO_H265,
-            realWidth = 1920,
-            realHeight = 1080,
-            realRotation = 0,
-            realFps = 30f,
-            realCodec = "avc1.640028", // pediu HEVC, veio AVC
-            realBitrate = 12_000_000L,
-            durationMs = dur,
-            fileSizeBytes = size,
-            requestedBitrateBps = 12_000_000L,
+    fun `fps fora de +-1 e AVISO - nunca descarta`() {
+        val v = ExportVideoVerification.verify(
+            facts(fps = 48f), 1080, 60,
+            androidx.media3.common.MimeTypes.VIDEO_H264, 12_000_000L,
         )
-        assertFalse(ok)
-        assertTrue(detail.contains("codec:"))
+        // Reproduzível: ok=true com o aviso registado.
+        assertTrue(v.detail, v.ok)
+        assertTrue(v.warnings.any { it.contains("fps:") })
+        assertTrue(v.detail.contains("WARN"))
+    }
+
+    @Test
+    fun `fps 59_94 vs 60 passa sem aviso`() {
+        val v = ExportVideoVerification.verify(
+            facts(fps = 59.94f), 1080, 60,
+            androidx.media3.common.MimeTypes.VIDEO_H264, 12_000_000L,
+        )
+        assertTrue(v.ok)
+        assertTrue(v.warnings.isEmpty())
+    }
+
+    @Test
+    fun `bitrate fora de +-25 e AVISO - nunca descarta`() {
+        val v = ExportVideoVerification.verify(
+            facts(bitrate = 20_000_000L), 1080, 30,
+            androidx.media3.common.MimeTypes.VIDEO_H264, 12_000_000L,
+        )
+        assertTrue(v.detail, v.ok)
+        assertTrue(v.warnings.any { it.contains("bitrate:") })
+    }
+
+    @Test
+    fun `bitrate desconhecido - sem aviso cego`() {
+        // Bitrate ausente E tamanho/duração desconhecidos: nada a medir —
+        // nenhum aviso, nenhum falhanço.
+        val v = ExportVideoVerification.verify(
+            facts(bitrate = -1L, size = 0L, dur = 0L), 1080, 30,
+            androidx.media3.common.MimeTypes.VIDEO_H264, 12_000_000L,
+        )
+        assertTrue(v.ok)
+        assertTrue(v.warnings.isEmpty())
+    }
+
+    @Test
+    fun `fps desconhecido - sem aviso`() {
+        val v = ExportVideoVerification.verify(
+            facts(fps = null), 1080, 30,
+            androidx.media3.common.MimeTypes.VIDEO_H264, 12_000_000L,
+        )
+        assertTrue(v.ok)
+        assertTrue(v.warnings.isEmpty())
     }
 
     @Test
     fun `codec matching - os nomes de REPORTAGEM do container`() {
+        assertTrue(
+            ExportVideoVerification.codecMatches(
+                androidx.media3.common.MimeTypes.VIDEO_H264, "video/avc",
+            ),
+        )
         assertTrue(
             ExportVideoVerification.codecMatches(
                 androidx.media3.common.MimeTypes.VIDEO_H264, "avc1.640028",
@@ -266,7 +281,7 @@ class ExportVideoVerificationTest {
         )
         assertTrue(
             ExportVideoVerification.codecMatches(
-                androidx.media3.common.MimeTypes.VIDEO_H264, "video/avc",
+                androidx.media3.common.MimeTypes.VIDEO_H265, "video/hevc",
             ),
         )
         assertTrue(
@@ -284,23 +299,39 @@ class ExportVideoVerificationTest {
                 androidx.media3.common.MimeTypes.VIDEO_H264, "hvc1",
             ),
         )
+        // O container-level mp4 não casa com H.264 (o bug do ponto 1).
+        assertFalse(
+            ExportVideoVerification.codecMatches(
+                androidx.media3.common.MimeTypes.VIDEO_H264, "video/mp4",
+            ),
+        )
     }
 
     @Test
     fun `shortSide com rotacao 90 - w_h trocados`() {
-        // Portrait export: 1080x1920 com rot 90 → short side 1080.
         assertEquals(
             1080,
             ExportVideoVerification.shortSideOf(
                 com.onevideog.editor.data.ExportResolutionEnum.P1080, 90, 1080, 1920,
             ),
         )
-        // Landscape: 1920x1080, rot 0 → 1080.
         assertEquals(
             1080,
             ExportVideoVerification.shortSideOf(
                 com.onevideog.editor.data.ExportResolutionEnum.P1080, 0, 1920, 1080,
             ),
         )
+    }
+
+    @Test
+    fun `bitrate medio honesto por tamanho quando o container omite`() {
+        // bitrate=-1: cai para size×8/dur — 100MB×8/10s = 80Mbps → aviso
+        // contra 12Mbps pedidos.
+        val v = ExportVideoVerification.verify(
+            facts(bitrate = -1L), 1080, 30,
+            androidx.media3.common.MimeTypes.VIDEO_H264, 12_000_000L,
+        )
+        assertTrue(v.ok) // aviso, não falha
+        assertTrue(v.warnings.any { it.contains("bitrate:") })
     }
 }

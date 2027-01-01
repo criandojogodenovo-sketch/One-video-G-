@@ -214,6 +214,21 @@ fun ExportScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                // PR#34 (ponto 5): an EXPORTED file KEEPS layers the user
+                // hid with the eye (view-only state) — say it out loud,
+                // never silently change what gets exported.
+                val hidden = state.hiddenTracks
+                val hasHiddenLayers = hidden.isNotEmpty() && (
+                    com.onevideog.editor.ui.editor.TRACK_TEXT in hidden ||
+                        com.onevideog.editor.ui.editor.TRACK_IMAGE in hidden
+                    )
+                if (hasHiddenLayers) {
+                    Text(
+                        stringResource(R.string.export_hidden_layers_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 // v0.12.0: TAMANHO ESTIMADO — the mockup's info bar.
                 val estimated = ExportVideoOptions.estimatedBytes(bitrate, mode, durationMs)
                 Row(
@@ -268,6 +283,14 @@ fun ExportScreen(
                         )
                     }
                 }
+                // PR#34 (ponto 3): honest scope note — Media3 1.4.1 applies
+                // the frame rate to image-based items; video items keep
+                // their source's rate. No pretending.
+                Text(
+                    stringResource(R.string.export_fps_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             OptionGroup(title = stringResource(R.string.export_bitrate)) {

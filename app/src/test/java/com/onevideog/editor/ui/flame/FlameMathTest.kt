@@ -44,6 +44,18 @@ class FlameMathTest {
     }
 
     @Test
+    fun `a orientacao e a do GL - o corpo em baixo, o fade em cima`() {
+        // PR#34 (ponto 4): GL's gl_FragCoord origina no FUNDO (uv.y=0 é o
+        // pé da chama); o porto CPU recebe y em semântica GL. O CORPO
+        // (uv.y≈0.3) tem alfa; o TOPO (uv.y≈0.99) desvanece — a chama SOBE,
+        // igual ao AGSL com o flip u_res.y-fragCoord.y.
+        val body = FlameFallbackRenderer.evaluate(240f, 288f, 480f, 960f)   // uv.y=0.3
+        val top = FlameFallbackRenderer.evaluate(240f, 950f, 480f, 960f)    // uv.y≈0.99
+        assertTrue("corpo esperado >0: ${body[3]}", body[3] > 0.1f)
+        assertTrue("topo esperado ~0: ${top[3]}", top[3] < 0.002f)
+    }
+
+    @Test
     fun `os cantos superiores dao fade - o edge do shader`() {
         // edge = smoothstep(1.0,0.7,uv.y): o fade cobre [0.7,1.0] — em
         // uv.y=0.99 resta <0.2% do alpha; no limite (uv.y→1) é 0.

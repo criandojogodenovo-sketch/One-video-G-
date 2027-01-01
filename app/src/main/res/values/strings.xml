@@ -438,4 +438,6 @@
     <string name="export_2k_note">2K only appears if the device supports it</string>
     <string name="export_estimated_size">Estimated size</string>
     <string name="export_video">Export video</string>
+    <string name="export_fps_note">FPS applies to image-based compositions; video clips keep their source FPS (Media3 1.4.1)</string>
+    <string name="export_hidden_layers_note">Hidden layers (eye) are PREVIEW-only — the exported file keeps them. Unhide to exclude.</string>
 </resources>

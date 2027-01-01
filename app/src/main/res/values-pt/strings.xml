@@ -438,4 +438,6 @@
     <string name="export_2k_note">2K só aparece se o telemóvel suportar</string>
     <string name="export_estimated_size">Tamanho estimado</string>
     <string name="export_video">Exportar vídeo</string>
+    <string name="export_fps_note">O FPS aplica-se a composições de imagem; clipes de vídeo mantêm o FPS da fonte (Media3 1.4.1)</string>
+    <string name="export_hidden_layers_note">Camadas ocultas (olho) são só do PREVIEW — o ficheiro exportado mantém-nas. Reative para as ver.</string>
 </resources>

@@ -68,10 +68,14 @@ class FlameShaderSourceTest {
         assertFalse(a.contains("precision highp"))
         assertFalse(a.contains("void main()"))
         // …and the AGSL contract is present: the uniforms + the main that
-        // takes fragCoord and RETURNS the colour (AGSL main signature).
+        // takes fragCoord and RETURNS the colour (AGSL main signature)…
         assertTrue(a.contains("uniform float2 u_res; uniform float u_time;"))
         assertTrue(a.contains("float4 main(float2 fragCoord)"))
         assertTrue(a.contains("return float4(col,al)*edge;"))
+        // …and PR#34's orientation fix: the y is FLIPPED to GL semantics
+        // (AGSL's origin is the top-left) so the flame rises UP like the
+        // GLSL/CPU paths.
+        assertTrue(a.contains("float2(fragCoord.x, u_res.y-fragCoord.y)/u_res"))
     }
 
     @Test

@@ -348,6 +348,8 @@ internal fun OverlayTrackLanes(
     scale: TimelineScale,
     viewModel: EditorViewModel,
     onOpenTool: (Tool) -> Unit,
+    /** PR#34 (ponto 5): true when the track is hidden — lanes stay DRAWN, dimmed. */
+    dimmed: Boolean = false,
 ) {
     val state by viewModel.ui.collectAsState()
     val project = state.project ?: return
@@ -373,6 +375,8 @@ internal fun OverlayTrackLanes(
                         viewModel = viewModel,
                         onOpenTool = onOpenTool,
                         videoEndMs = videoEndMs,
+                        // PR#34: hidden track → dimmed bar (still visible/tappable).
+                        trackDimmed = dimmed,
                     )
                 }
         }
@@ -395,6 +399,8 @@ private fun OverlayBar(
     viewModel: EditorViewModel,
     onOpenTool: (Tool) -> Unit,
     videoEndMs: Long,
+    /** PR#34 (ponto 5): the TRACK is hidden — draw dimmed, never remove. */
+    trackDimmed: Boolean = false,
 ) {
     val view = LocalView.current
     var liveStart by remember(overlay.id, overlay.startMs) { mutableStateOf<Long?>(null) }
@@ -412,7 +418,7 @@ private fun OverlayBar(
     // and export share the rule) — draw it dimmed with a hint so the state
     // is visible and the bar can still be dragged back into range.
     val outsideVideo = videoEndMs > 0L && overlay.startMs >= videoEndMs
-    val dimmed = outsideVideo || !overlay.visible
+    val dimmed = outsideVideo || !overlay.visible || trackDimmed
 
     Box(
         modifier = Modifier

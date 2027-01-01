@@ -1,8 +1,9 @@
 # AUDIT v0.12.0 — ronda de INTERFACE
 
 Base: `bugfix/flame-ronda-1` (v0.11.1, a branch dos 8 bugs corrigidos).
-Entrega: `feat/flame-interface-v0.12.0` → PR (base `bugfix/flame-ronda-1`,
-**SEM MERGE**). versionCode **34**, versionName **0.12.0**.
+Entrega: `feat/flame-interface-v0.12.0` → **PR #34** (base
+`bugfix/flame-ronda-1`, **SEM MERGE**). versionCode **35**, versionName
+**0.12.0.1** (ronda de fixes do PR #34 incluída na MESMA branch).
 
 Suíte: `testReleaseUnitTest` **762 testes / 0 falhas** (722 na base + 40
 novos — nenhum teste enfraquecido; o `ShaderUniformContractTest` existente
@@ -109,6 +110,41 @@ inalteradas).
     `start(project, options, uri)` (a API antiga mantém-se com defeitos da
     era v0.11); os extras via `ExportService.startIntent(options…)`.
 
+## Correcções do PR #34 (ronda de fixes — commit adicional na mesma branch)
+
+1. **Codec real do ficheiro**: o `verifyPlayable` lia o MIMETYPE do
+   RETRIEVER (devolve `video/mp4` — nível do CONTÊNER, não casa com H.264
+   nem H.265 — o pedido nunca passava). Agora o `MediaExtractor` lê a
+   FAIXA de vídeo: o seu mime real (`video/avc`, `video/hevc`) e a taxa de
+   frames da faixa (`MediaFormat.KEY_FRAME_RATE`, float ou int — os dois
+   formatos que o Android devolve; fallback honesto quando ilegível: os
+   checks de codec/fps saltam em vez de adivinharem). Testes com os valores
+   reais (`video/avc`, `video/hevc`, `video/mp4` NEGADO).
+2. **FPS/bitrate = AVISO**: a verificação distingue FALHA (resolução/codec —
+   codificou-se a coisa errada) de AVISO (fps fora de ±1, bitrate fora de
+   ±25%): um ficheiro reproduzível NUNCA é descartado; os avisos vão no
+   detail do diagnóstico (`WARN: …`). `verify()` devolve
+   `Verdict(ok, warnings, detail)` puro.
+3. **FPS honesto na interface**: `setFrameRate` aplica-se a TODOS os itens
+   da composição (surte efeito nos de IMAGEM; nos de vídeo a Media3 1.4.1
+   documenta-o como ignorado — a fonte manda). O ecrã EXPORTAR MOSTRA a
+   nota: «O FPS aplica-se a composições de imagem; clipes de vídeo mantêm
+   o FPS da fonte (Media3 1.4.1)» — sem fingir.
+4. **Chama AGSL ao contrário**: a origem do AGSL é o TOPO; o porto usava
+   `fragCoord.xy/u_res` (GL tem origem no FUNDO) — a chama animada saía
+   DE CABA-PARA-Baixo. Correcção: `float2(fragCoord.x, u_res.y-fragCoord.y)/u_res`
+   — MESMA orientação do GLSL e do fallback CPU (que já invertia `h-1-j`).
+   Teste novo: o corpo em baixo (uv.y≈0.3 → alfa) e o topo desvanece.
+5. **Olho = ocultar a camada no PREVIEW**: TXT e IMAGEM em separado —
+   `OverlayLayer` (preview) filtra as overlays (e segmentos) das pistas
+   ocultas; a timeline mantém as barras DESENHADAS mas ESBATIDAS (alpha
+   0.35) — visíveis e re-activáveis; o EXPORT mantém a camada (o estado é
+   só de vista) e o ECRÃ DE EXPORTAÇÃO avisa: «Camadas ocultas (olho) são
+   só do PREVIEW — o ficheiro exportado mantém-nas».
+6. **Capturas**: os ficheiros passaram a chamar-se `mockup_*` — NENHUM
+   mockup é apresentado como captura; a auditoria declara que não há
+   capturas do APK nesta ronda (o telemóvel não esteve disponível).
+
 ## REGRAS cumpridas
 
 Testes reforçados (40 novos, zero removidos/enfraquecidos); sem
@@ -145,6 +181,7 @@ dependências novas; nenhuma função desaparece; versionCode 34.
   (mesmo shader, t=1.7) é o que qualquer teste fora de um device consegue
   provar; o desenho da chama renderizado (download/flame_static_t1.7.png)
   é o output do porto CPU — a mesma matemática do ficheiro.
-- **Capturas** (download/captura_*_v0.12.0.png): mockups HTML fieis dos
-  ecrãs novos com a paleta exacta — as VERDADEIRAS capturas de ecrã do
-  APK são o ponto 1–5 do checklist.
+- **NÃO há capturas do APK nesta ronda** — os ficheiros
+  `download/mockup_*_v0.12.0.png` são MOCKUPS (HTML fieis à paleta), não
+  capturas de ecrã; nenhuma captura é apresentada como tal. As capturas
+  reais são o ponto 1–5 do checklist no telemóvel.

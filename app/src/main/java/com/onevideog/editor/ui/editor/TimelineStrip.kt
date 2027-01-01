@@ -361,15 +361,16 @@ fun TimelineStrip(
                             .clickable(onClick = onAddAudio),
                     )
                 }
-                // Overlay lanes (deterministic lane packing) — hidden
-                // TEXT/IMAGEM tracks skip them.
-                if (TRACK_TEXT !in hidden && TRACK_IMAGE !in hidden) {
-                    OverlayTrackLanes(
-                        scale = scale,
-                        viewModel = viewModel,
-                        onOpenTool = onOpenTool,
-                    )
-                }
+                // PR#34 (ponto 5): a hidden TEXT/IMAGE track keeps its
+                // lanes DRAWN — esbatida (dimmed) — so the user can see and
+                // RE-activate it; the eye now hides the track from the
+                // PREVIEW (OverlayLayer), not from the timeline.
+                OverlayTrackLanes(
+                    scale = scale,
+                    viewModel = viewModel,
+                    onOpenTool = onOpenTool,
+                    dimmed = TRACK_TEXT in hidden || TRACK_IMAGE in hidden,
+                )
                 }
                 // The FIXED-CENTRE playhead — drawn ONCE at the BODY's centre
                 // (BUG 4: «o cursor fixo ao centro»); the content pans under it.

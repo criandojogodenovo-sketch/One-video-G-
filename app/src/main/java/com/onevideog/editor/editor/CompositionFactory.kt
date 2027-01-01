@@ -150,12 +150,18 @@ object CompositionFactory {
             if (!item.ramped) {
                 // v0.6.0 whole-clip path (unchanged).
                 videoItems.add(
-                    buildClipItem(context, project, clip, item.clipStartMs, fixedOutput, resolution.targetHeight),
+                    buildClipItem(
+                        context, project, clip, item.clipStartMs, fixedOutput,
+                        resolution.targetHeight, outputFps,
+                    ),
                 )
             } else {
                 // v0.7.0 (K3): one constant-speed item per ramp segment.
                 videoItems.add(
-                    buildSegmentItem(context, project, clip, item, fixedOutput, resolution.targetHeight),
+                    buildSegmentItem(
+                        context, project, clip, item, fixedOutput,
+                        resolution.targetHeight, outputFps,
+                    ),
                 )
             }
         }
@@ -354,6 +360,12 @@ object CompositionFactory {
         /** v0.5.9: fixed-aspect output size (null = SOURCE — derived below). */
         fixedOutput: ExportConfig.OutputSize?,
         targetHeight: Int,
+        /**
+         * v0.12.0/PR#34 (ponto 3): the picked FPS — carried on the item
+         * (meaningful for image-based items; Media3 1.4.1 documents it as
+         * IGNORED for video items, whose rate follows the source).
+         */
+        outputFps: Int = 30,
     ): EditedMediaItem {
         val mediaItem = MediaItem.Builder()
             .setUri(Uri.parse(clip.uri))
@@ -391,6 +403,7 @@ object CompositionFactory {
         )
 
         return EditedMediaItem.Builder(mediaItem)
+            .setFrameRate(outputFps)
             .setEffects(Effects(audioProcessors, videoEffects))
             .build()
     }
@@ -411,6 +424,8 @@ object CompositionFactory {
         item: PlannedItem,
         fixedOutput: ExportConfig.OutputSize?,
         targetHeight: Int,
+        /** v0.12.0/PR#34 (ponto 3): the picked FPS (see [buildClipItem]). */
+        outputFps: Int = 30,
     ): EditedMediaItem {
         val mediaItem = MediaItem.Builder()
             .setUri(Uri.parse(clip.uri))
@@ -446,6 +461,7 @@ object CompositionFactory {
         )
 
         return EditedMediaItem.Builder(mediaItem)
+            .setFrameRate(outputFps)
             .setEffects(Effects(audioProcessors, videoEffects))
             .build()
     }

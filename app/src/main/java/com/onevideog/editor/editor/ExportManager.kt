@@ -722,6 +722,51 @@ class ExportManager(
      * checks live in the pure [verifyEncoded] (JVM-tested); this wrapper
      * feeds it the retriever's fields.
      */
+    /**
+     * PR#34 (ponto 1): the VIDEO TRACK's own facts — its mime (video/avc,
+     * video/hevc — the codec that was really encoded) and its frame rate
+     * (MediaFormat's KEY_FRAME_RATE, the honest measured rate). Returns
+     * null when the track or its format is unreadable; the verification
+     * then skips the codec/fps checks instead of guessing.
+     */
+    private fun videoTrackFacts(file: File): Pair<String, Float?>? {
+        var extractor: android.media.MediaExtractor? = null
+        val found: Pair<String, Float?>? = runCatching {
+            extractor = android.media.MediaExtractor()
+            extractor!!.setDataSource(file.absolutePath)
+            var result: Pair<String, Float?>? = null
+            for (i in 0 until extractor!!.trackCount) {
+                val format = extractor!!.getTrackFormat(i)
+                val mime = runCatching {
+                    format.getString(android.media.MediaFormat.KEY_MIME) ?: ""
+                }.getOrDefault("")
+                if (mime.startsWith("video/")) {
+                    // KEY_FRAME_RATE: FLOAT on modern containers, INTEGER on
+                    // some older ones — try both, never crash on either.
+                    val fpsFloat = runCatching {
+                        format.getFloat(android.media.MediaFormat.KEY_FRAME_RATE)
+                    }.getOrNull()
+                    val fpsInt = runCatching {
+                        format.getInteger(android.media.MediaFormat.KEY_FRAME_RATE)
+                    }.getOrNull()
+                    val fps = listOfNotNull(fpsFloat, fpsInt?.toFloat())
+                        .firstOrNull { it > 0f }
+                    result = mime to fps
+                    break
+                }
+            }
+            result
+        }.onFailure {
+            DiagnosticsLogger.w(
+                "export", "VERIFY_TRACK", null,
+                "MediaExtractor could not read the video track",
+                it,
+            )
+        }.getOrNull()
+        runCatching { extractor?.release() }
+        return found
+    }
+
     private fun verifyPlayable(
         file: File,
         plannedDurationMs: Long,
@@ -746,44 +791,44 @@ class ExportManager(
                 ?.toIntOrNull() ?: -1
             val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
                 ?.toIntOrNull() ?: 0
-            // v0.12.0: the file's own encoding facts. The newer metadata
-            // keys (METADATA_KEY_CAPTURE_RATE 32, FRAME_RATE 29, CODEC/MIMETYPE
-            // 29) are raw-int-guarded so every minSdk 24 device compiles and
-            // runs — absent keys simply return null and the check skips.
-            val fps = retriever.extractMetadataRaw(25)?.toFloatOrNull() // CAPTURE_FRAMERATE
-            val realCodec = retriever.extractMetadataRaw(12)             // MIMETYPE
-                ?: "?"
+            // PR#34 (pontos 1+2): the codec and FPS come from the VIDEO
+            // TRACK itself (MediaExtractor — video/avc|video/hevc and the
+            // track's frame rate), NOT the retriever's container-level
+            // MIMETYPE (video/mp4 — matches nothing). The retriever still
+            // supplies geometry/duration/bitrate.
+            val trackFacts = videoTrackFacts(file)
             val bitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
                 ?.toLongOrNull() ?: -1L
-            val encodedOk: Pair<Boolean, String>? = if (videoOptions != null) {
-                ExportVideoVerification.verifyEncoded(
-                    requestedWidthHeight = ExportVideoVerification.shortSideOf(
-                        videoOptions.resolution,
-                        rotation,
-                        width,
-                        height,
+            val verdict = if (videoOptions != null && trackFacts != null) {
+                ExportVideoVerification.verify(
+                    facts = ExportVideoVerification.EncodedFacts(
+                        width = width,
+                        height = height,
+                        rotation = rotation,
+                        trackCodec = trackFacts.first,
+                        trackFps = trackFacts.second,
+                        bitrate = bitrate,
+                        durationMs = duration,
+                        fileSizeBytes = file.length(),
                     ),
                     requestedHeight = videoOptions.resolution.targetHeight,
                     requestedFps = videoOptions.fps.fps,
                     requestedCodecMime = videoOptions.codec.mime,
-                    realWidth = width,
-                    realHeight = height,
-                    realRotation = rotation,
-                    realFps = fps,
-                    realCodec = realCodec,
-                    realBitrate = bitrate,
-                    durationMs = duration,
-                    fileSizeBytes = file.length(),
                     requestedBitrateBps = videoOptions.bitrate.bps.toLong(),
                 )
             } else {
                 null
             }
-            val encodedOkPair = encodedOk
-            val encodedOkBool = encodedOkPair?.first ?: true
+            // PR#34 (ponto 2): FPS/bitrate mismatches are WARNINGS — they
+            // never discard a playable file; only resolution/codec fail.
+            val encodedOkBool = verdict?.ok ?: true
             pendingDetail = "verify: hasVideo=$hasVideo duration=$duration planned=$plannedDurationMs" +
-                " w=$width h=$height rot=$rotation fps=$fps codec=$realCodec bitrate=$bitrate" +
-                (encodedOkPair?.let { " encoded=${it.first} ${it.second}" } ?: "")
+                " w=$width h=$height rot=$rotation" +
+                " track=${trackFacts?.first ?: "?"} trackFps=${trackFacts?.second} bitrate=$bitrate" +
+                (verdict?.let { " ${it.detail}" } ?: "")
+            // PR#34 (ponto 2): the playable gate. A file that decodes, has
+            // video and a plausible duration is NEVER discarded because of
+            // fps/bitrate drift — those are warnings (in pendingDetail).
             hasVideo && duration > 0 && plausible && encodedOkBool
         } finally {
             runCatching { retriever.release() }
@@ -934,6 +979,3 @@ internal fun bitrateToQuality(bitrate: ExportVideoOptions.Bitrate): ExportConfig
         ExportVideoOptions.Bitrate.B20 -> ExportConfig.Quality.HIGH
     }
 
-/** v0.12.0: retriever key by raw int (newer API keys compile on minSdk 24). */
-private fun MediaMetadataRetriever.extractMetadataRaw(key: Int): String? =
-    runCatching { this.extractMetadata(key) }.getOrNull()

@@ -40,10 +40,18 @@ object FlameShader {
      *                                keeps float2/float everywhere)
      *  uniform vec2 u_res          → uniform float2 u_res
      *  uniform float u_time        → uniform float u_time
-     *  gl_FragCoord.xy / u_res     → sk_FragCoord.xy / u_res (same meaning:
-     *                                framebuffer pixel coordinates)
-     *  gl_FragColor                → sk_FragColor (half4 out; the source
-     *                                writes vec4(col, al) — same channels)
+     *  gl_FragCoord.xy / u_res     → float2(fragCoord.x, u_res.y-fragCoord.y)/u_res
+     *                                — AGSL's coordinate origin is the
+     *                                TOP-LEFT; GL's gl_FragCoord is
+     *                                bottom-left. The y FLIP keeps the
+     *                                shader's "uv.y grows where the flame
+     *                                rises" math in the SAME orientation
+     *                                (PR#34 fix: the animated flame drew
+     *                                upside down; the CPU fallback already
+     *                                flipped (h-1-j) — both match now).
+     *  gl_FragColor                → the return value of main (float4 out;
+     *                                the source writes vec4(col, al) — same
+     *                                channels)
      *  vec2/vec3/vec4              → float2/float3/float4
      *  mix                         → mix (AGSL supports it)
      *  main()                      → main() — the AGSL fragment entry point
@@ -60,7 +68,7 @@ float noise(float2 p){float2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
  return mix(mix(hash(i),hash(i+float2(1,0)),f.x),mix(hash(i+float2(0,1)),hash(i+float2(1,1)),f.x),f.y);}
 float fbm(float2 p){float v=0.0,a=0.5;for(int i=0;i<5;i++){v+=a*noise(p);p=p*2.03+float2(1.7,9.2);a*=0.5;}return v;}
 float4 main(float2 fragCoord){
- float2 uv=fragCoord.xy/u_res; float t=u_time;
+ float2 uv=float2(fragCoord.x, u_res.y-fragCoord.y)/u_res; float t=u_time;
  float y=(uv.y-0.04)/0.92; float x=(uv.x-0.5)*2.0;
  float2 p=float2(x*1.7,y*2.1-t*1.9);
  float2 w=float2(fbm(p+float2(0.0,-t*0.6)),fbm(p+float2(5.2,1.3)-t*0.4))-0.5;

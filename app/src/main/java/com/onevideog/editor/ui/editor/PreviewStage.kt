@@ -1295,8 +1295,41 @@ fun PreviewStage(viewModel: EditorViewModel) {
             // segments; everything else passes through unchanged. The build
             // is memoised per project revision (overlay edits never touch
             // the decoder — effectiveSignature excludes overlays, v0.3.1).
-            val expanded = remember(project) {
-                com.onevideog.editor.editor.ExpandedOverlays.build(project)
+            // PR#34 (ponto 5): the EYE now also hides the layer from the
+            // PREVIEW — the hidden TEXT/IMAGE tracks' overlays (and their
+            // segments) are filtered OUT of the render list. The EXPORT
+            // keeps the FULL list (the layer is in the project — unchanged
+            // without warning; the export screen warns, see below).
+            val hiddenTracks = state.hiddenTracks
+            val expanded = remember(project, hiddenTracks) {
+                val full = com.onevideog.editor.editor.ExpandedOverlays.build(project)
+                val hideText = com.onevideog.editor.ui.editor.TRACK_TEXT in hiddenTracks
+                val hideImage = com.onevideog.editor.ui.editor.TRACK_IMAGE in hiddenTracks
+                if (!hideText && !hideImage) {
+                    full
+                } else {
+                    // Render list: hidden kinds drop (segments with them).
+                    val overlays = full.overlays.filter { ov ->
+                        when (ov.kind) {
+                            com.onevideog.editor.data.OverlayKind.TEXT -> !hideText
+                            com.onevideog.editor.data.OverlayKind.IMAGE -> !hideImage
+                        }
+                    }
+                    // Segment plans/parent links of hidden parents drop too.
+                    val keptParents = project.overlays.filter { ov ->
+                        when (ov.kind) {
+                            com.onevideog.editor.data.OverlayKind.TEXT -> !hideText
+                            com.onevideog.editor.data.OverlayKind.IMAGE -> !hideImage
+                        }
+                    }.map { it.id }.toSet()
+                    val plans = full.segmentPlans.filterKeys { segId ->
+                        val parentId = com.onevideog.editor.editor.ExpandedOverlays
+                            .parentIdOf(segId) ?: segId
+                        parentId in keptParents
+                    }
+                    val parentOf = full.parentOfSegment.filterValues { it in keptParents }
+                    full.copy(overlays = overlays, segmentPlans = plans, parentOfSegment = parentOf)
+                }
             }
 
             OverlayLayer(
