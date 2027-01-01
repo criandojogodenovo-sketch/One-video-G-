@@ -121,6 +121,27 @@ fun EditorScreen(
         viewModel.exitAndCleanup(onBack)
     }
 
+    // v0.12.1 (RONDA 4, PONTO 6 — «gravar ao sair para segundo plano»):
+    // ON_STOP saves IMMEDIATELY. The debounced 500 ms autosave may still be
+    // PENDING (the last edit's delay didn't elapse) — process death in the
+    // background would lose it. This observer watches the ACTIVITY
+    // lifecycle (not the composition), so it fires only when the app really
+    // goes to the background — never on in-app navigation (the NavHost
+    // leaves the screen composed-free while the activity stays RESUMED).
+    // The save is the crash-hardened [EditorViewModel.saveNow] (failure
+    // logged, the editor stays alive) and every save keeps the PREVIOUS
+    // generation as project.bak ([ProjectRepository]).
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                viewModel.saveNow()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->

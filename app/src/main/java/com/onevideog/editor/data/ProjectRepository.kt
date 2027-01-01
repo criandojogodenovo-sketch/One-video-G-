@@ -11,16 +11,29 @@ import java.util.UUID
  *
  * Layout:
  *   files/projects/<projectId>/project.json   — serialized OvgProject
+ *   files/projects/<projectId>/project.bak    — the PREVIOUS generation
+ *                                              (v0.12.1, RONDA 4 PONTO 6)
  *   files/projects/<projectId>/thumb.jpg      — home screen thumbnail
  *   files/projects/<projectId>/thumbs/<clipId>_<i>.jpg — timeline thumbnails
  *
  * All methods perform blocking IO; callers must use a background dispatcher.
  * Writes are atomic (temp file + rename) so a crash can never leave a
  * half-written project file behind.
+ *
+ * v0.12.1 (RONDA 4, PONTO 6 — «nunca perder trabalho»):
+ *  - every save first copies the CURRENT file to `project.bak` — the
+ *    previous generation always survives (a save can never be the last
+ *    copy of the work);
+ *  - [load] of a CORRUPTED project.json falls back to the .bak (the
+ *    project used to silently vanish from the list when its file was
+ *    corrupt — the fallback keeps the previous generation and logs it);
+ *  - the JVM tests (ProjectRepositoryBackupTest) drive both paths with a
+ *    real directory, no Android context needed ([ProjectRepository] also
+ *    constructs from a directory for that reason).
  */
-class ProjectRepository(context: Context) {
+class ProjectRepository(private val projectsDir: File) {
 
-    private val projectsDir: File = File(context.filesDir, "projects")
+    constructor(context: Context) : this(File(context.filesDir, "projects"))
 
     init {
         projectsDir.mkdirs()
@@ -53,6 +66,15 @@ class ProjectRepository(context: Context) {
         val target = File(dir, PROJECT_FILE)
         val tmp = File(dir, "$PROJECT_FILE.tmp")
         tmp.writeText(projectJson.encodeToString(project))
+        // v0.12.1 (RONDA 4, PONTO 6): KEEP THE PREVIOUS VERSION — before
+        // the atomic swap, the CURRENT file becomes the .bak. A crash
+        // mid-swap, a later corrupted write or a bug in a future save
+        // still leaves one full recoverable generation on disk.
+        if (target.isFile) {
+            runCatching {
+                target.copyTo(File(dir, BACKUP_FILE), overwrite = true)
+            }
+        }
         if (!tmp.renameTo(target)) {
             target.delete()
             check(tmp.renameTo(target)) { "Could not persist project ${project.id}" }
@@ -95,11 +117,33 @@ class ProjectRepository(context: Context) {
     private fun loadFrom(dir: File): OvgProject? {
         val file = File(dir, PROJECT_FILE)
         if (!file.isFile) return null
-        return projectJson.decodeFromString<OvgProject>(file.readText())
+        val primary = runCatching {
+            projectJson.decodeFromString<OvgProject>(file.readText())
+        }
+        if (primary.isSuccess) return primary.getOrNull()
+        // v0.12.1 (RONDA 4, PONTO 6): CORRUPTED project.json — fall back
+        // to the .bak (the previous generation) instead of null: the
+        // project used to disappear silently from the home list. The
+        // recovery is logged so the corruption is visible in diagnostics.
+        val backup = File(dir, BACKUP_FILE)
+        if (backup.isFile) {
+            val recovered = runCatching {
+                projectJson.decodeFromString<OvgProject>(backup.readText())
+            }
+            if (recovered.isSuccess) {
+                com.onevideog.editor.diag.DiagnosticsLogger.w(
+                    "project", "PROJECT_CORRUPT_RECOVERED", null,
+                    "project.json corrupted — recovered the previous generation (.bak)",
+                )
+                return recovered.getOrNull()
+            }
+        }
+        return null
     }
 
     companion object {
         private const val PROJECT_FILE = "project.json"
+        private const val BACKUP_FILE = "project.bak"
         private const val HOME_THUMB_FILE = "thumb.jpg"
     }
 }
