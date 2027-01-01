@@ -155,6 +155,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     // region project lifecycle ------------------------------------------------
 
     fun open(projectId: String) {
+        // v0.12.1 (PONTO 5): a NEW editing session re-arms the exit gate.
+        exitGate.reset()
         if (_ui.value.project?.id == projectId) return
         viewModelScope.launch(Dispatchers.IO) {
             val loaded = repository.load(projectId)
@@ -197,6 +199,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun newProject(name: String, onCreated: (String) -> Unit) {
+        // v0.12.1 (PONTO 5): a NEW editing session re-arms the exit gate.
+        exitGate.reset()
         viewModelScope.launch(Dispatchers.IO) {
             val project = repository.create(name)
             stateGate.withLock { history.reset(project) }
@@ -247,6 +251,21 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
      * no project at all) — the user always returns to the list.
      */
     fun exitAndCleanup(onExit: () -> Unit) {
+        // v0.12.1 (RONDA 4, PONTO 5 — crash «Cannot transition entry that is
+        // not in the back stack»): the exit is ASYNCHRONOUS (IO save, then
+        // the pop) and the editor stays composed (BackHandler + back arrow
+        // live) during that window — a second back fired a SECOND pop
+        // against the entry the first pop was already removing. The gate
+        // admits exactly ONE exit per editing session; the re-open/new
+        // project calls re-arm it. The ignored duplicate is logged, never
+        // crashed.
+        if (!exitGate.tryBegin()) {
+            DiagnosticsLogger.w(
+                "editor", "EXIT_DOUBLE", null,
+                "duplicate exit request ignored (single-pop guarantee)",
+            )
+            return
+        }
         val project = _ui.value.project
         if (project == null) {
             onExit()
@@ -1809,6 +1828,9 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private var wasPlayingBeforeScrub = false
+
+    /** v0.12.1 (RONDA 4, PONTO 5): the single-exit guarantee of the editor. */
+    private val exitGate = com.onevideog.editor.editor.ExitOnceGate()
 
     /**
      * Start of a timeline scrub: the playhead now belongs to the user's

@@ -105,6 +105,27 @@ private fun PosterLight(content: @Composable () -> Unit) {
     }
 }
 
+/**
+ * v0.12.1 (RONDA 4, PONTO 5 — crash «Cannot transition entry that is not
+ * in the back stack»): a back/pop that can never crash. A second pop
+ * arriving while the first pop's EXIT TRANSITION is still running (back
+ * gesture + top-bar back, predictive back re-dispatching during the
+ * pop-exit window) hit an entry the NavController had already taken off
+ * the back stack — IllegalStateException. The editor exit is now gated
+ * ONCE ([EditorViewModel.exitAndCleanup] — ExitOnceGate); this wrapper
+ * is the belt-and-braces layer for EVERY screen's back.
+ */
+private fun backSafely(navController: androidx.navigation.NavHostController) {
+    runCatching { navController.popBackStack() }
+        .onFailure {
+            com.onevideog.editor.diag.DiagnosticsLogger.w(
+                "nav", "BACK_POP", null,
+                "popBackStack rejected (entry already popping) — ignored",
+                throwable = it,
+            )
+        }
+}
+
 @Composable
 private fun OvgNavHost(
     settings: SettingsRepository,
@@ -145,7 +166,7 @@ private fun OvgNavHost(
                 EditorScreen(
                     projectId = projectId,
                     viewModel = editorViewModel,
-                    onBack = { navController.popBackStack() },
+                    onBack = { backSafely(navController) },
                     onExport = { id -> navController.navigate("export/$id") },
                 )
             }
@@ -160,7 +181,7 @@ private fun OvgNavHost(
                     projectId = projectId,
                     viewModel = editorViewModel,
                     settings = settings,
-                    onBack = { navController.popBackStack() },
+                    onBack = { backSafely(navController) },
                 )
             }
         }
@@ -170,7 +191,7 @@ private fun OvgNavHost(
             PosterLight {
                 SettingsScreen(
                     settings = settings,
-                    onBack = { navController.popBackStack() },
+                    onBack = { backSafely(navController) },
                     onLocaleChanged = { mode -> applyLocale(mode) },
                 )
             }

@@ -1068,7 +1068,18 @@ fun PreviewStage(viewModel: EditorViewModel) {
                     viewModel.seekTo(clipStart + endPos)
                 } else {
                     viewModel.setPlaying(false)
-                    viewModel.seekTo(durationMs)
+                    // v0.12.1 (RONDA 4, PONTO 5 — «preview preto no fim do
+                    // vídeo»): park a HAIR BEFORE the end (PlaybackEndPolicy)
+                    // — the exact terminal position has no decodable frame on
+                    // several decoder/surface combos and the stage went BLACK
+                    // (the black stage + the overlay draw-gate hiding on a
+                    // non-rendering player). The paused preview keeps the
+                    // final real frame; the replay-from-0 on PLAY is the
+                    // untouched v0.3.0 path.
+                    viewModel.seekTo(
+                        com.onevideog.editor.editor.PlaybackEndPolicy
+                            .parkPositionMs(durationMs),
+                    )
                 }
                 break
             } else if (now - lastPublish >= 33_000_000L) {
@@ -1141,7 +1152,12 @@ fun PreviewStage(viewModel: EditorViewModel) {
                     val next = current.playheadMs + (now - lastFrame) / 1_000_000L
                     if (next >= durationMs) {
                         viewModel.setPlaying(false)
-                        viewModel.seekTo(durationMs)
+                        // v0.12.1 (PONTO 5): same end-park rule as the video
+                        // publisher — never the exact terminal position.
+                        viewModel.seekTo(
+                            com.onevideog.editor.editor.PlaybackEndPolicy
+                                .parkPositionMs(durationMs),
+                        )
                         break
                     }
                     viewModel.setPlayhead(next)
