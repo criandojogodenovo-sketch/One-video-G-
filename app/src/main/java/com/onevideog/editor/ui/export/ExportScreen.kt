@@ -56,7 +56,7 @@ import com.onevideog.editor.editor.ProjectMath
 import com.onevideog.editor.ui.common.OvgTopBar
 import com.onevideog.editor.ui.home.formatDuration
 import com.onevideog.editor.ui.theme.PosterButton
-import com.onevideog.editor.ui.theme.PosterEditorVignette
+import com.onevideog.editor.ui.theme.LocalPosterVignette
 import com.onevideog.editor.ui.theme.PosterSecondaryButton
 
 /** Localized, actionable failure descriptions for the export state machine. */
@@ -192,7 +192,7 @@ fun ExportScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(PosterEditorVignette),
+            .background(LocalPosterVignette.current),
     ) {
         OvgTopBar(title = stringResource(R.string.export_title), onBack = onBack)
 

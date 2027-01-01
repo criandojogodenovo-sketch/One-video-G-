@@ -77,6 +77,20 @@ val PosterPaperVignette: Brush = Brush.radialGradient(
     1.0f to PosterPaperEdge,
 )
 
+/**
+ * v0.12.1 (RONDA 4, PONTO 4 — «o fundo tem de seguir o tema»): the
+ * theme-following background vignette. The Início/Projetos shell was
+ * hard-wired to [PosterPaperVignette] — the LIGHT theme's paper — while
+ * the app theme is DARK (v0.12.0): the whole shell rendered as a
+ * near-white sheet under dark-theme text (#FAF8F5 on near-white —
+ * near-zero contrast) and under #0A0909 system bars. Every screen now
+ * reads its background brush from HERE: [OvgTheme] provides the DARK
+ * vignette when darkTheme, the PAPER one when light.
+ */
+val LocalPosterVignette = androidx.compose.runtime.staticCompositionLocalOf<Brush> {
+    PosterPaperVignette
+}
+
 // ------------------------------------------------------------------ schemes
 
 /**
@@ -186,12 +200,17 @@ fun OvgTheme(
     darkTheme: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) PosterDarkScheme else PosterLightScheme,
-        typography = OvgTypography,
-        shapes = OvgShapes,
-        content = content,
-    )
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalPosterVignette provides if (darkTheme) PosterEditorVignette
+        else PosterPaperVignette,
+    ) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) PosterDarkScheme else PosterLightScheme,
+            typography = OvgTypography,
+            shapes = OvgShapes,
+            content = content,
+        )
+    }
 }
 
 /**

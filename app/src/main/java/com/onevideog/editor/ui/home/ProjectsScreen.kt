@@ -81,7 +81,7 @@ import com.onevideog.editor.ui.theme.NotoSerifItalicFamily
 import com.onevideog.editor.ui.theme.PosterButton
 import com.onevideog.editor.ui.theme.PosterLine
 import com.onevideog.editor.ui.theme.PosterOrange
-import com.onevideog.editor.ui.theme.PosterPaperVignette
+import com.onevideog.editor.ui.theme.LocalPosterVignette
 import com.onevideog.editor.ui.theme.PosterSecondaryButton
 import com.onevideog.editor.ui.theme.clickableNoRipple
 import java.io.File
@@ -157,7 +157,10 @@ fun ProjectsScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(PosterPaperVignette),
+            // v0.12.1 (RONDA 4, PONTO 4): the shell background FOLLOWS THE THEME —
+            // dark vignette under the dark theme (the light paper vignette
+            // painted a near-white shell under dark-theme text before).
+            .background(LocalPosterVignette.current),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(

@@ -74,7 +74,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.onevideog.editor.R
 import com.onevideog.editor.ui.common.OvgAlertDialog
 import com.onevideog.editor.ui.theme.PosterButton
-import com.onevideog.editor.ui.theme.PosterEditorVignette
+import com.onevideog.editor.ui.theme.LocalPosterVignette
 import com.onevideog.editor.ui.theme.PosterSecondaryButton
 import com.onevideog.editor.ui.theme.clickableNoRipple
 import com.onevideog.editor.editor.EditorViewModel
@@ -223,7 +223,7 @@ fun EditorScreen(
         modifier = Modifier
             .fillMaxSize()
             // v0.11.0 (cartaz): editor escuro — radial #1D1B1A → #050505.
-            .background(PosterEditorVignette),
+            .background(LocalPosterVignette.current),
     ) {
         EditorTopBar(
             canUndo = state.canUndo,
