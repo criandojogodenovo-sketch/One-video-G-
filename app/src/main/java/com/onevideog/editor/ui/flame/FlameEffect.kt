@@ -63,7 +63,10 @@ fun FlameEffect(
 ) {
     val animations by settings.flameAnimations.collectAsState()
     val supported = FlameShader.supported(Build.VERSION.SDK_INT)
-    if (supported && animations) {
+    // v0.12.1 (RONDA 4, PONTO 7): the decision is the pure, JVM-tested
+    // FlameRunPolicy (support AND the toggle — anything else is the SAME
+    // shader's static frame).
+    if (FlameRunPolicy.useRuntimeShader(supported, animations)) {
         FlameRuntime(settings = settings, modifier = modifier)
     } else {
         FlameFallback(modifier = modifier)
@@ -100,9 +103,17 @@ private fun FlameRuntime(
     DisposableEffect(lifecycleOwner, settings) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_STOP -> clockRunning = false
+                // v0.12.1 (PONTO 7): the clock decisions run through the
+                // pure FlameRunPolicy — ON_STOP freezes (no GPU work in
+                // the background), ON_START re-reads the toggle.
+                Lifecycle.Event.ON_STOP ->
+                    clockRunning = FlameRunPolicy.animated(
+                        settings.flameAnimations.value, stopped = true,
+                    )
                 Lifecycle.Event.ON_START ->
-                    clockRunning = settings.flameAnimations.value
+                    clockRunning = FlameRunPolicy.animated(
+                        settings.flameAnimations.value, stopped = false,
+                    )
                 else -> Unit
             }
         }

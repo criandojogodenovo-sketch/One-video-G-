@@ -16,6 +16,69 @@ object DiagReportBuilder {
     /** Cap on embedded log lines so the clipboard stays manageable. */
     const val MAX_LOG_LINES = 300
 
+    /**
+     * v0.12.1 (RONDA 4, PONTO 7 — «tirar FLAME_PERF e OVERLAY_DRAW
+     * repetidos do relatório») — a run of at least this many CONSECUTIVE
+     * lines of the same (subsystem/stage[/op]) collapses to head + marker +
+     * last.
+     */
+    const val REPEAT_COMPRESS_THRESHOLD = 3
+
+    /** Head lines kept verbatim at the start of a compressed run. */
+    const val REPEAT_KEEP_HEAD = 2
+
+    /**
+     * Compresses CONSECUTIVE repeated lines (same subsystem/stage[/op])
+     * into: the first [REPEAT_KEEP_HEAD] verbatim, ONE marker line with the
+     * omitted count and the run's time span, and the LAST line (the most
+     * recent state). Runs below [REPEAT_COMPRESS_THRESHOLD] stay verbatim.
+     *
+     * FLAME_PERF emits at most 1 line/s while the flame animates and
+     * OVERLAY_DRAW is change-only — but a 5-minute session still buried the
+     * USEFUL lines under hundreds of repeats: the 300-line tail could be
+     * ALL FLAME_PERF. Compressing BEFORE the [MAX_LOG_LINES] cap (see
+     * [build]) keeps the useful events IN the report.
+     *
+     * Pure — JVM-tested (DiagReportCompressTest).
+     */
+    fun compressRepeats(lines: List<String>): List<String> {
+        val out = mutableListOf<String>()
+        var i = 0
+        while (i < lines.size) {
+            val key = repeatKey(lines[i])
+            var j = i
+            while (j < lines.size && repeatKey(lines[j]) == key) j++
+            val runLength = j - i
+            if (key == null || runLength < REPEAT_COMPRESS_THRESHOLD) {
+                for (k in i until j) out.add(lines[k])
+            } else {
+                for (k in i until i + REPEAT_KEEP_HEAD) out.add(lines[k])
+                val omitted = runLength - REPEAT_KEEP_HEAD - 1
+                out.add(
+                    "… [${key}] ×$omitted repeated lines omitted " +
+                        "(${tsOf(lines[i + REPEAT_KEEP_HEAD])} → ${tsOf(lines[j - 1])})",
+                )
+                out.add(lines[j - 1])
+            }
+            i = j
+        }
+        return out
+    }
+
+    /** subsystem/stage[/op] of a persisted line, null when unparseable. */
+    private fun repeatKey(line: String): String? {
+        val parts = line.split(" | ")
+        if (parts.size < 4) return null
+        val subsystem = parts[2].trim()
+        val stage = parts[3].trim()
+        if (subsystem.isEmpty() || stage.isEmpty()) return null
+        val op = parts.getOrNull(4)?.trim().orEmpty().takeIf { it.startsWith("op=") } ?: ""
+        return if (op.isEmpty()) "$subsystem/$stage" else "$subsystem/$stage/$op"
+    }
+
+    private fun tsOf(line: String): String =
+        line.split(" | ").firstOrNull()?.trim() ?: "?"
+
     fun build(
         appVersion: String,
         device: String,
@@ -73,8 +136,12 @@ object DiagReportBuilder {
         if (logLines.isEmpty()) {
             sb.appendLine("no events recorded — enable Diagnostics in Settings, reproduce the problem, then copy again")
         } else {
-            val truncated = logLines.size > maxLines
-            val shown = if (truncated) logLines.takeLast(maxLines) else logLines
+            // v0.12.1 (PONTO 7): compress repeated runs FIRST, then apply the
+            // cap — hundreds of FLAME_PERF/OVERLAY_DRAW repeats no longer
+            // push the useful events out of the tail.
+            val compressed = compressRepeats(logLines)
+            val truncated = compressed.size > maxLines
+            val shown = if (truncated) compressed.takeLast(maxLines) else compressed
             shown.forEach { sb.appendLine(it) }
             if (truncated) sb.appendLine("… older lines omitted (report cap $maxLines)")
         }
