@@ -194,6 +194,7 @@
     <string name="export_resolution">Resolution</string>
     <string name="res_720">720p</string>
     <string name="res_1080">1080p</string>
+    <string name="res_2k">2K</string>
     <string name="export_quality">Quality</string>
     <string name="quality_low">Low</string>
     <string name="quality_medium">Medium</string>
@@ -424,4 +425,17 @@
     <string name="style_preset_neon">Neon glow</string>
     <string name="style_note">Styles are baked into the overlay bitmap — the preview and the export render the exact same pixels.</string>
     <string name="style_anim_note">This text has an entrance animation — the style is ignored while the animation is on.</string>
+    <!-- v0.12.0 (chama) -->
+    <string name="flame_animations">Animations</string>
+    <string name="flame_animations_subtitle">Hero flame animation (static frame when off)</string>
+    <!-- v0.12.0 (chama): exportar -->
+    <string name="export_fps">FPS</string>
+    <string name="export_bitrate">Qualidade (bitrate)</string>
+    <string name="export_bitrate_mode">Modo de bitrate</string>
+    <string name="export_codec">Codec</string>
+    <string name="export_vbr_note">VBR: smaller file · CBR: constant rate</string>
+    <string name="export_codec_note">H.264 opens everywhere · H.265 takes less space</string>
+    <string name="export_2k_note">2K only appears if the device supports it</string>
+    <string name="export_estimated_size">Estimated size</string>
+    <string name="export_video">Export video</string>
 </resources>

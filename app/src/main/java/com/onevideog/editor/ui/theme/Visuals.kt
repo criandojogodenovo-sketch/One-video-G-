@@ -80,6 +80,9 @@ fun PosterButton(
 ) {
     val pressed by interactionSource.collectIsPressedAsState()
     // 100 ms — dentro da faixa 80–120 ms do press; motion só na draw phase.
+    // v0.12.0 (chama): a animação leve ao premir ganhou também uma ESCALA
+    // mínima (0.98) — o botão "assenta" sobre a sombra e encolhe um cabelo,
+    // o mesmo discurso do mockup.
     val drop by animateFloatAsState(
         targetValue = if (pressed) 1f else 0f,
         animationSpec = tween(durationMillis = 100),
@@ -92,6 +95,9 @@ fun PosterButton(
             .graphicsLayer {
                 translationX = drop * shadowPx
                 translationY = drop * shadowPx
+                val scale = 1f - 0.02f * drop
+                scaleX = scale
+                scaleY = scale
                 alpha = if (enabled) 1f else 0.4f
             }
             .drawBehind {
@@ -154,8 +160,13 @@ fun PosterSecondaryButton(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .graphicsLayer {
+                // v0.12.0 (chama): o mesmo assentar leve do primário —
+                // deslocamento + escala 0.98 na draw phase.
                 translationX = drop * shadowPx
                 translationY = drop * shadowPx
+                val scale = 1f - 0.02f * drop
+                scaleX = scale
+                scaleY = scale
                 alpha = if (enabled) 1f else 0.4f
             }
             .drawBehind {

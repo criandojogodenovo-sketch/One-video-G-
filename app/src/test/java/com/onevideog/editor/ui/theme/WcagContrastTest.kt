@@ -83,21 +83,24 @@ class WcagContrastTest {
 
     @Test
     fun `escuro - texto branco quente sobre fundos do editor`() {
-        assertText(PosterPaper, PosterEditorDeep, "#FAF8F5 sobre #050505")
+        assertText(PosterPaper, PosterEditorDeep, "#FAF8F5 sobre #0A0909")
         assertText(PosterPaper, PosterEditorTop, "#FAF8F5 sobre #1D1B1A")
-        assertText(PosterPaper, Color(0xFF141312), "#FAF8F5 sobre superfície")
+        assertText(PosterPaper, Color(0xFF1A1817), "#FAF8F5 sobre superfície")
+        assertText(PosterPaper, Color(0xFF2A2725), "#FAF8F5 sobre surfaceHighest")
     }
 
     @Test
     fun `escuro - secundário #C9C3BF sobre fundos do editor`() {
-        assertText(PosterLine, PosterEditorDeep, "secundário sobre #050505")
+        assertText(PosterLine, PosterEditorDeep, "secundário sobre #0A0909")
         assertText(PosterLine, PosterEditorTop, "secundário sobre #1D1B1A")
-        assertText(PosterLine, Color(0xFF141312), "secundário sobre superfície")
+        assertText(PosterLine, Color(0xFF1A1817), "secundário sobre superfície")
+        assertText(PosterLine, Color(0xFF2A2725), "secundário sobre surfaceHighest")
     }
 
     @Test
     fun `escuro - erro legível`() {
-        assertText(Color(0xFFFFB4AB), PosterEditorDeep, "erro claro sobre #050505")
+        assertText(Color(0xFFFFB4AB), PosterEditorDeep, "erro claro sobre #0A0909")
+        assertText(Color(0xFFFFB4AB), Color(0xFF1A1817), "erro claro sobre superfície")
     }
 
     // ------------------------------------------------ sobre laranja
@@ -129,7 +132,8 @@ class WcagContrastTest {
         assertGraphic(PosterOrange, PosterPaper, "laranja sobre papel")
         assertGraphic(PosterOrange, Color(0xFFFFFFFF), "laranja sobre centro da vinheta")
         assertGraphic(PosterOrange, PosterPaperEdge, "laranja sobre borda da vinheta")
-        assertGraphic(PosterOrange, PosterEditorDeep, "laranja sobre #050505")
+        assertGraphic(PosterOrange, PosterEditorDeep, "laranja sobre #0A0909")
+        assertGraphic(PosterOrange, Color(0xFF1A1817), "laranja sobre superfície")
         assertGraphic(PosterOrange, PosterEditorTop, "laranja sobre #1D1B1A")
     }
 

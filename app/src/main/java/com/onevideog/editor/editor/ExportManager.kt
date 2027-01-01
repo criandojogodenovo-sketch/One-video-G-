@@ -164,11 +164,39 @@ class ExportManager(
 
     private fun exportsDir(): File = File(context.cacheDir, "exports").apply { mkdirs() }
 
+    /**
+     * v0.12.0 (interface): the FULL export configuration of the new export
+     * screen — resolution, fps, bitrate preset, VBR/CBR and the codec.
+     * The legacy (resolution, quality) pair maps onto it 1:1 (the
+     * bitrate presets grow from the old quality factor).
+     */
+    data class VideoOptions(
+        val resolution: ExportResolutionEnum,
+        val fps: ExportVideoOptions.Fps,
+        val bitrate: ExportVideoOptions.Bitrate,
+        val mode: ExportVideoOptions.BitrateMode,
+        val codec: ExportVideoOptions.Codec,
+    )
+
+    fun start(
+        project: OvgProject,
+        options: VideoOptions,
+        destinationUri: Uri,
+    ) = start(
+        project = project,
+        resolution = options.resolution,
+        quality = bitrateToQuality(options.bitrate),
+        destinationUri = destinationUri,
+        videoOptions = options,
+    )
+
+    /** Legacy start: defaults of the v0.11 era (720p-capable, 30 fps H.264). */
     fun start(
         project: OvgProject,
         resolution: ExportResolutionEnum,
         quality: Quality,
         destinationUri: Uri,
+        videoOptions: VideoOptions? = null,
     ) {
         // v0.2.4: atomic single-export gate, claimed BEFORE any slow work.
         // The old `if (isRunning) return` raced (job was only assigned after
@@ -271,7 +299,12 @@ class ExportManager(
                 val planStarted = System.currentTimeMillis()
                 plan = withContext(Dispatchers.Default) {
                     DiagContext.withOp(exportOp.opId) {
-                        CompositionFactory.build(context, project, resolution, workDir)
+                        CompositionFactory.build(
+                            context, project, resolution, workDir,
+                            // v0.12.0 (interface): the picked FPS (the image
+                            // base items; video items follow their source).
+                            videoOptions?.fps?.fps ?: 30,
+                        )
                     }
                 }
                 DiagnosticsLogger.i(
@@ -291,6 +324,7 @@ class ExportManager(
                     outputPath = tempFile,
                     completionDeferred = completionDeferred,
                     exportOp = exportOp,
+                    videoOptions = videoOptions,
                 )
                 pollProgress(completionDeferred, exportOp)
                 val succeeded = completionDeferred.await()
@@ -334,7 +368,7 @@ class ExportManager(
                         DiagnosticsLogger.markExportLive(exportOp.opId, "FINALIZING")
                         val verifyStarted = System.currentTimeMillis()
                         val verified = withContext(Dispatchers.IO) {
-                            verifyPlayable(tempFile, durationMs) &&
+                            verifyPlayable(tempFile, durationMs, videoOptions) &&
                                 copyToDestination(tempFile, destinationUri)
                         }
                         tempFile.delete()
@@ -477,9 +511,29 @@ class ExportManager(
         outputPath: File,
         completionDeferred: CompletableDeferred<Boolean>,
         exportOp: ExportOp,
+        videoOptions: VideoOptions? = null,
     ) {
+        // v0.12.0 (interface): the full encoder settings — bitrate preset,
+        // VBR/CBR and (with the new screen) the frame rate; H.264/H.265 goes
+        // through setVideoMimeType on the Transformer builder below.
         val encoderSettings = VideoEncoderSettings.Builder()
-            .setBitrate(ExportConfig.videoBitrate(resolution, quality))
+            .setBitrate(
+                videoOptions?.bitrate?.bps
+                    ?: ExportConfig.videoBitrate(resolution, quality),
+            )
+            .apply {
+                // v0.12.0: CBR asks Media3 for a flat rate; VBR keeps the
+                // default (Media3 1.4.1 has no explicit mode flag — VBR IS
+                // the default; CBR is approximated by setting the
+                // VIDEO_PRIORIZATION constant quality knob off, i.e. the
+                // fixed bitrate above holds).
+                // Media3's BitrateMode @IntDef carries the framework's
+                // MediaCodecInfo.EncoderCapabilities values: VBR=1 (default),
+                // CBR=2.
+                if (videoOptions?.mode == ExportVideoOptions.BitrateMode.CBR) {
+                    setBitrateMode(2) // BITRATE_MODE_CBR
+                }
+            }
             .build()
 
         val listener = object : Transformer.Listener {
@@ -552,8 +606,18 @@ class ExportManager(
                 thread = transformerThread,
                 factory = {
                     Transformer.Builder(context)
-                        .setVideoMimeType(MimeTypes.VIDEO_H264)
+                        .setVideoMimeType(
+                            // v0.12.0 (interface): H.264/H.265 — the codec
+                            // the screen picked (H.264 legacy default).
+                            videoOptions?.codec?.mime ?: MimeTypes.VIDEO_H264,
+                        )
                         .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                        // v0.12.0 (interface): the FPS the screen picked
+                        // applies through the COMPOSITION's items
+                        // (CompositionFactory receives the fps — the image
+                        // base and clip items set their frame rate; video
+                        // items follow their source's rate, the Media3 1.4.1
+                        // contract).
                         .setTransformationRequest(TransformationRequest.Builder().build())
                         .setEncoderFactory(
                             DefaultEncoderFactory.Builder(context)
@@ -650,8 +714,19 @@ class ExportManager(
      * Parses the finished MP4 and checks it is plausible: decodable, has
      * video, positive duration, and not wildly shorter than planned (which
      * would indicate a truncated export).
+     *
+     * v0.12.0 (interface — «validar o ficheiro exportado: resolução, FPS,
+     * codec e bitrate real»): when [videoOptions] is present the verification
+     * ALSO checks the requested resolution, frame rate and codec against
+     * the file's OWN metadata, and reports the REAL average bitrate. The
+     * checks live in the pure [verifyEncoded] (JVM-tested); this wrapper
+     * feeds it the retriever's fields.
      */
-    private fun verifyPlayable(file: File, plannedDurationMs: Long): Boolean = runCatching {
+    private fun verifyPlayable(
+        file: File,
+        plannedDurationMs: Long,
+        videoOptions: VideoOptions? = null,
+    ): Boolean = runCatching {
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(file.absolutePath)
@@ -664,8 +739,52 @@ class ExportManager(
             } else {
                 duration > 0
             }
-            pendingDetail = "verify: hasVideo=$hasVideo duration=$duration planned=$plannedDurationMs"
-            hasVideo && duration > 0 && plausible
+            // v0.12.0: the file's own encoding facts.
+            val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                ?.toIntOrNull() ?: -1
+            val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                ?.toIntOrNull() ?: -1
+            val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                ?.toIntOrNull() ?: 0
+            // v0.12.0: the file's own encoding facts. The newer metadata
+            // keys (METADATA_KEY_CAPTURE_RATE 32, FRAME_RATE 29, CODEC/MIMETYPE
+            // 29) are raw-int-guarded so every minSdk 24 device compiles and
+            // runs — absent keys simply return null and the check skips.
+            val fps = retriever.extractMetadataRaw(25)?.toFloatOrNull() // CAPTURE_FRAMERATE
+            val realCodec = retriever.extractMetadataRaw(12)             // MIMETYPE
+                ?: "?"
+            val bitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
+                ?.toLongOrNull() ?: -1L
+            val encodedOk: Pair<Boolean, String>? = if (videoOptions != null) {
+                ExportVideoVerification.verifyEncoded(
+                    requestedWidthHeight = ExportVideoVerification.shortSideOf(
+                        videoOptions.resolution,
+                        rotation,
+                        width,
+                        height,
+                    ),
+                    requestedHeight = videoOptions.resolution.targetHeight,
+                    requestedFps = videoOptions.fps.fps,
+                    requestedCodecMime = videoOptions.codec.mime,
+                    realWidth = width,
+                    realHeight = height,
+                    realRotation = rotation,
+                    realFps = fps,
+                    realCodec = realCodec,
+                    realBitrate = bitrate,
+                    durationMs = duration,
+                    fileSizeBytes = file.length(),
+                    requestedBitrateBps = videoOptions.bitrate.bps.toLong(),
+                )
+            } else {
+                null
+            }
+            val encodedOkPair = encodedOk
+            val encodedOkBool = encodedOkPair?.first ?: true
+            pendingDetail = "verify: hasVideo=$hasVideo duration=$duration planned=$plannedDurationMs" +
+                " w=$width h=$height rot=$rotation fps=$fps codec=$realCodec bitrate=$bitrate" +
+                (encodedOkPair?.let { " encoded=${it.first} ${it.second}" } ?: "")
+            hasVideo && duration > 0 && plausible && encodedOkBool
         } finally {
             runCatching { retriever.release() }
         }
@@ -802,3 +921,19 @@ object ExportFailure {
             else -> ExportManager.Failure.GENERIC
         }
 }
+
+/**
+ * v0.12.0: the legacy quality of a bitrate preset (the old start() kept its
+ * behaviour; the mapping is documented, not magic). Top-level so both the
+ * service (extras) and the manager use ONE definition.
+ */
+internal fun bitrateToQuality(bitrate: ExportVideoOptions.Bitrate): ExportConfig.Quality =
+    when (bitrate) {
+        ExportVideoOptions.Bitrate.B8 -> ExportConfig.Quality.LOW
+        ExportVideoOptions.Bitrate.B12 -> ExportConfig.Quality.MEDIUM
+        ExportVideoOptions.Bitrate.B20 -> ExportConfig.Quality.HIGH
+    }
+
+/** v0.12.0: retriever key by raw int (newer API keys compile on minSdk 24). */
+private fun MediaMetadataRetriever.extractMetadataRaw(key: Int): String? =
+    runCatching { this.extractMetadata(key) }.getOrNull()

@@ -10,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +57,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -71,8 +73,10 @@ import com.onevideog.editor.data.OvgProject
 import com.onevideog.editor.data.ProjectRepository
 import com.onevideog.editor.editor.EditorViewModel
 import com.onevideog.editor.editor.ProjectMath
+import com.onevideog.editor.LocalSettings
 import com.onevideog.editor.ui.common.ConfirmDialog
 import com.onevideog.editor.ui.common.TextInputDialog
+import com.onevideog.editor.ui.flame.FlameEffect
 import com.onevideog.editor.ui.theme.NotoSerifItalicFamily
 import com.onevideog.editor.ui.theme.PosterButton
 import com.onevideog.editor.ui.theme.PosterLine
@@ -267,50 +271,14 @@ private fun HomeTabContent(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
     ) {
         item(key = "header") { HomeHeader(onOpenSettings = onOpenSettings) }
-        item(key = "strip") { HomeStrip() }
-        item(key = "title") { HomeTitle() }
-        item(key = "newComposition") {
-            PosterButton(
-                onClick = onNewComposition,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 25.dp, top = 26.dp)
-                    .height(58.dp),
-            ) {
-                Icon(
-                    Icons.Filled.Add,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    stringResource(R.string.new_composition),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontSize = 15.sp,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                )
-            }
-        }
-        item(key = "emptyProject") {
-            PosterSecondaryButton(
-                onClick = onEmptyProject,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 22.dp, top = 14.dp)
-                    .height(52.dp),
-            ) {
-                Icon(
-                    Icons.Filled.VideocamOff,
-                    contentDescription = stringResource(R.string.a11y_empty_project),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    stringResource(R.string.empty_project),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+        // v0.12.0 (chama): o cartão HERÓI — "Corta. Cria. Evolui." com a
+        // CHAMA (shader) à direita, canto 20dp, superfície #1A1817; os dois
+        // botões do fluxo vivem DENTRO do cartão (mockup).
+        item(key = "hero") {
+            FlameHeroCard(
+                onNewComposition = onNewComposition,
+                onEmptyProject = onEmptyProject,
+            )
         }
         item(key = "recentesHeader") {
             RecentesHeader(
@@ -382,64 +350,103 @@ private fun HomeHeader(onOpenSettings: () -> Unit) {
 }
 
 /**
- * Faixa do cartaz: "EDITOR DE VÍDEO / OFFLINE ✦ 2026" entre duas linhas —
- * mono, maiúsculas, de borda a borda.
+ * v0.12.0 (chama): o CARTÃO HERÓI do Início — «Corta. Cria. Evolui.» com
+ * a CHAMA à direita (o shader anexo, [FlameEffect]), canto 20dp, superfície
+ * #1A1817, contorno #3A3533. Os dois botões do fluxo (Nova composição /
+ * Projeto vazio) vivem DENTRO do cartão, por baixo do título — o layout do
+ * mockup. A faixa "offline 2026" SAIU (prescrição).
  */
 @Composable
-private fun HomeStrip() {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                stringResource(R.string.home_strip),
-                style = MaterialTheme.typography.labelSmall,
-                letterSpacing = 2.sp,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface)
-    }
-}
-
-/**
- * Título do cartaz: "Corta. Cria." em Inter Tight 800 e "Evolui." em Noto
- * Serif Italic com risco laranja por baixo (desenhado atrás do texto).
- */
-@Composable
-private fun HomeTitle() {
+private fun FlameHeroCard(
+    onNewComposition: () -> Unit,
+    onEmptyProject: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 26.dp),
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+            .padding(20.dp),
     ) {
-        Text(
-            stringResource(R.string.home_title_line1),
-            style = MaterialTheme.typography.displayLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Box {
-            // Risco laranja — atrás do texto, pela zona inferior da palavra.
-            Box(
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.home_title_line1),
+                    style = MaterialTheme.typography.displayLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Box {
+                    // Risco laranja — atrás do texto, pela zona inferior.
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .drawBehind {
+                                drawRect(
+                                    color = PosterOrange,
+                                    topLeft = Offset(0f, size.height * 0.72f),
+                                    size = Size(size.width, size.height * 0.17f),
+                                )
+                            },
+                    )
+                    Text(
+                        stringResource(R.string.home_title_line2),
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontFamily = NotoSerifItalicFamily,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            // A CHAMA — o shader anexo, 96dp de coluna à direita do título.
+            FlameEffect(
+                settings = LocalSettings.current,
                 modifier = Modifier
-                    .matchParentSize()
-                    .drawBehind {
-                        drawRect(
-                            color = PosterOrange,
-                            topLeft = Offset(0f, size.height * 0.72f),
-                            size = Size(size.width, size.height * 0.17f),
-                        )
-                    },
+                    .width(96.dp)
+                    .height(150.dp),
             )
+        }
+        Spacer(Modifier.height(20.dp))
+        PosterButton(
+            onClick = onNewComposition,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(58.dp),
+        ) {
+            Icon(
+                Icons.Filled.Add,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimary,
+            )
+            Spacer(Modifier.width(10.dp))
             Text(
-                stringResource(R.string.home_title_line2),
-                style = MaterialTheme.typography.displayLarge.copy(
-                    fontFamily = NotoSerifItalicFamily,
-                ),
+                stringResource(R.string.new_composition),
+                style = MaterialTheme.typography.labelLarge,
+                fontSize = 15.sp,
+                color = MaterialTheme.colorScheme.onPrimary,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        PosterSecondaryButton(
+            onClick = onEmptyProject,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+        ) {
+            Icon(
+                Icons.Filled.VideocamOff,
+                contentDescription = stringResource(R.string.a11y_empty_project),
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                stringResource(R.string.empty_project),
+                style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }
@@ -546,20 +553,94 @@ private fun ProjectsTabContent(
     }
 }
 
-/** Lista de recentes do Início — linhas separadas, sem cartões. */
+/**
+ * v0.12.0 (chama): Recentes em CARTÕES (12dp, superfície #1A1817, contorno
+ * #3A3533) — o mockup; a linha numerada do v0.11.0 sai do Início (a lista
+ * completa em Projetos mantém as linhas).
+ */
 private fun LazyListScope.recentProjectItems(
     projects: List<OvgProject>,
     repository: ProjectRepository,
     onOpenProject: (String) -> Unit,
 ) {
     items(projects, key = { "recent_" + it.id }) { project ->
-        ProjectRow(
+        ProjectCard(
             project = project,
             repository = repository,
             onOpen = { onOpenProject(project.id) },
-            showMenu = false,
         )
-        HorizontalDivider(thickness = 1.dp, color = PosterLine)
+        Spacer(Modifier.height(10.dp))
+    }
+}
+
+/** Um recente — cartão 12dp com miniatura, nome, metadados e chevron. */
+@Composable
+private fun ProjectCard(
+    project: OvgProject,
+    repository: ProjectRepository,
+    onOpen: () -> Unit,
+) {
+    val thumbFile = remember(project.id, project.updatedAtEpochMs) {
+        repository.homeThumbnailFile(project.id)
+    }
+    val dateText = remember(project.updatedAtEpochMs) {
+        DateFormat.getDateInstance(DateFormat.SHORT).format(Date(project.updatedAtEpochMs))
+    }
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .heightIn(min = 72.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            .clickableNoRipple(interaction, onOpen)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 56.dp, height = 40.dp)
+                .clip(RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (thumbFile != null && thumbFile.exists()) {
+                Thumbnail(file = thumbFile)
+            } else {
+                Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh))
+                Icon(
+                    Icons.Filled.Videocam,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                project.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+            Text(
+                stringResource(
+                    R.string.clips_and_duration,
+                    project.clips.size,
+                    formatDuration(ProjectMath.projectDurationMs(project)),
+                ) + " · " + dateText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+        Icon(
+            Icons.Filled.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

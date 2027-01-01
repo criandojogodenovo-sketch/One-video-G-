@@ -1,6 +1,7 @@
 package com.onevideog.editor.ui.editor
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -62,6 +63,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -613,9 +615,11 @@ internal val TOOLS_BY_CATEGORY: Map<ToolCategory, List<Tool>> = mapOf(
 )
 
 /**
- * Barra de categorias do cartaz: seis botões secundários (transparentes,
- * contorno 1dp), mono, scroll horizontal para ecrãs estreitos. Tocar abre a
- * folha da categoria com as funções reais.
+ * v0.12.0 (chama): as ferramentas passaram para DUAS FILAS de três — a
+ * grelha 3×2 do mockup (Editar | Media | Áudio // Texto | Efeitos |
+ * Ajustar). Botões quadrados 12dp, contorno #3A3533, label mono por baixo
+ * do ícone. Tocar abre a folha da categoria (as funções reais mantêm-se —
+ * a mapa TOOLS_BY_CATEGORY não muda).
  */
 @Composable
 private fun CategoryBarRow(
@@ -623,33 +627,68 @@ private fun CategoryBarRow(
     onCategory: (ToolCategory) -> Unit,
     onTool: (Tool) -> Unit,
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
             .padding(vertical = 6.dp, horizontal = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        TOOL_CATEGORIES.forEach { category ->
-            PosterSecondaryButton(
-                onClick = { onCategory(category) },
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                shadowOffset = 0.dp,
+        TOOL_CATEGORIES.chunked(3).forEach { rowCategories ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    TOOL_CATEGORY_ICONS.getValue(category),
-                    contentDescription = stringResource(category.labelRes),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    stringResource(category.labelRes),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                rowCategories.forEach { category ->
+                    CategoryTile(
+                        category = category,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onCategory(category) },
+                    )
+                }
+                // Completa a fila com espaço (a grelha fica alinhada).
+                repeat(3 - rowCategories.size) {
+                    Spacer(Modifier.weight(1f))
+                }
             }
         }
+    }
+}
+
+/** Um botão quadrado da grelha — ícone + label mono, 12dp, contorno. */
+@Composable
+private fun CategoryTile(
+    category: ToolCategory,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant,
+                androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+            )
+            .clickableNoRipple(interaction, onClick)
+            .padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            TOOL_CATEGORY_ICONS.getValue(category),
+            contentDescription = stringResource(category.labelRes),
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            stringResource(category.labelRes).uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            letterSpacing = 1.2.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
     }
 }
 

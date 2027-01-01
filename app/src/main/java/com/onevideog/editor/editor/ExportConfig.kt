@@ -38,6 +38,7 @@ object ExportConfig {
         val base = when (resolution) {
             ExportResolutionEnum.P720 -> 5_000_000
             ExportResolutionEnum.P1080 -> 10_000_000
+            ExportResolutionEnum.P1440 -> 14_000_000
         }
         val factor = when (quality) {
             Quality.LOW -> 0.6f

@@ -1,0 +1,180 @@
+package com.onevideog.editor.ui.flame
+
+import android.graphics.RuntimeShader
+import android.os.Build
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.onevideog.editor.data.SettingsRepository
+import com.onevideog.editor.diag.DiagnosticsLogger
+import com.onevideog.editor.editor.FlameMetrics
+
+/**
+ * v0.12.0 — the hero-card FLAME, from the attached GLSL verbatim (see
+ * [FlameShader] for the porting contract).
+ *
+ * Rendering path, chosen per device:
+ *  - API 33+ ([FlameShader.supported]): an AGSL [RuntimeShader] driven by a
+ *    withFrameNanos clock — the EXACT shader, animated;
+ *  - anything else (or a shader-compile failure): the STATIC fallback
+ *    ([FlameFallback]) — the same shader evaluated ONCE (t=FROZEN_T) into
+ *    a bitmap, never a drawn placeholder.
+ *
+ * Lifecycle (the prescription «parar fora do ecrã, em segundo plano e com
+ * animações desligadas»):
+ *  - BACKGROUND: ON_STOP freezes the clock (observer below); ON_START
+ *    re-reads the toggle and resumes;
+ *  - ANIMATIONS OFF (the Settings «animações» toggle —
+ *    [SettingsRepository.setFlameAnimations]): the shader renders ONE frame
+ *    (t=0) and the clock never starts — the flame stays a static image of
+ *    the SAME shader;
+ *  - OFF-SCREEN: the composition leaves the screen → the effect
+ *    disposes → the clock coroutine cancels (LaunchedEffect keys).
+ *
+ * Performance («medir o desempenho»): each session logs FLAME_PERF with
+ * avg/max frame times over a bounded window ([FlameMetrics], pure,
+ * JVM-tested) — into the same diagnostics pipeline as every subsystem.
+ */
+@Composable
+fun FlameEffect(
+    settings: SettingsRepository,
+    modifier: Modifier = Modifier,
+) {
+    val animations by settings.flameAnimations.collectAsState()
+    val supported = FlameShader.supported(Build.VERSION.SDK_INT)
+    if (supported && animations) {
+        FlameRuntime(settings = settings, modifier = modifier)
+    } else {
+        FlameFallback(modifier = modifier)
+    }
+}
+
+
+/**
+ * The LIVE AGSL flame (API 33+). One RuntimeShader instance per
+ * composition; the u_res/u_time uniforms are set per frame; the brush
+ * draws through the Canvas.
+ */
+@Composable
+private fun FlameRuntime(
+    settings: SettingsRepository,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // The ONE shader instance per composition; a compile failure on a
+    // vendor driver falls to the static image (never a blank hero).
+    val shader = remember {
+        runCatching { RuntimeShader(FlameShader.AGSL_SOURCE) }.getOrNull()
+    }
+    if (shader == null) {
+        FlameFallback(modifier = modifier)
+        return
+    }
+
+    // Animated only while: STARTED (on screen, not backgrounded) AND the
+    // animations toggle ON. ON_STOP freezes; ON_START re-reads the toggle.
+    var clockRunning by remember { mutableStateOf(true) }
+    DisposableEffect(lifecycleOwner, settings) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> clockRunning = false
+                Lifecycle.Event.ON_START ->
+                    clockRunning = settings.flameAnimations.value
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    var time by remember { mutableFloatStateOf(0f) }
+    val metrics = remember { FlameMetrics() }
+
+    LaunchedEffect(clockRunning) {
+        if (!clockRunning) return@LaunchedEffect
+        var lastNanos = 0L
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        var lastPerfMs = 0L
+        while (true) {
+            val now = withFrameNanos { it }
+            if (lastNanos != 0L) {
+                metrics.observeFrameNanos(now - lastNanos)
+            }
+            lastNanos = now
+            time = (android.os.SystemClock.elapsedRealtime() - startedAt) / 1000f
+            // FLAME_PERF once per second of wall time — bounded evidence.
+            val nowMs = android.os.SystemClock.elapsedRealtime()
+            if (nowMs - lastPerfMs >= 1_000L) {
+                lastPerfMs = nowMs
+                DiagnosticsLogger.d(
+                    "flame", "FLAME_PERF", null,
+                    "flame shader frame times",
+                    meta = listOf("perf" to metrics.summaryLine()),
+                )
+            }
+        }
+    }
+
+    Box(modifier = modifier) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            shader.setFloatUniform("u_res", size.width, size.height)
+            shader.setFloatUniform("u_time", time)
+            drawRect(androidx.compose.ui.graphics.ShaderBrush(shader))
+        }
+    }
+}
+
+/** The warm backdrop used while the static render lands (no white flash). */
+private val warmBackdrop = Brush.radialGradient(
+    0.0f to Color(0xFF2A130A),
+    1.0f to Color(0xFF0A0909),
+)
+
+/**
+ * The STATIC fallback — the SAME shader evaluated ONCE at
+ * [FlameFallbackRenderer.FROZEN_T] into a bitmap ([FlameFallbackRenderer],
+ * CPU port of the same math, JVM-tested), drawn Fit. Pre-33 devices,
+ * shader-compile failures and «animações desligadas» land here.
+ */
+@Composable
+internal fun FlameFallback(modifier: Modifier = Modifier) {
+    var bitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(Unit) {
+        bitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            FlameFallbackRenderer.render()
+        }
+    }
+    Box(modifier = modifier.background(warmBackdrop)) {
+        bitmap?.let { bmp ->
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}

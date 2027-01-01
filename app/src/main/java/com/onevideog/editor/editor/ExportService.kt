@@ -129,6 +129,33 @@ class ExportService : Service() {
             .getOrDefault(ExportResolutionEnum.P720)
         val quality = runCatching { Quality.valueOf(qualityName) }.getOrDefault(Quality.MEDIUM)
 
+        // v0.12.0 (interface): the full video options — fps, bitrate
+        // preset, VBR/CBR and codec (absent on the legacy path → defaults).
+        val videoOptions = if (
+            intent.hasExtra(EXTRA_FPS) || intent.hasExtra(EXTRA_BITRATE) ||
+            intent.hasExtra(EXTRA_CODEC)
+        ) {
+            ExportManager.VideoOptions(
+                resolution = resolution,
+                fps = runCatching {
+                    ExportVideoOptions.Fps.valueOf(intent.getStringExtra(EXTRA_FPS) ?: "")
+                }.getOrDefault(ExportVideoOptions.Fps.FPS30),
+                bitrate = runCatching {
+                    ExportVideoOptions.Bitrate.valueOf(intent.getStringExtra(EXTRA_BITRATE) ?: "")
+                }.getOrDefault(ExportVideoOptions.Bitrate.B12),
+                mode = runCatching {
+                    ExportVideoOptions.BitrateMode.valueOf(
+                        intent.getStringExtra(EXTRA_BITRATE_MODE) ?: "",
+                    )
+                }.getOrDefault(ExportVideoOptions.BitrateMode.VBR),
+                codec = runCatching {
+                    ExportVideoOptions.Codec.valueOf(intent.getStringExtra(EXTRA_CODEC) ?: "")
+                }.getOrDefault(ExportVideoOptions.Codec.H264),
+            )
+        } else {
+            null
+        }
+
         ExportBus.update(projectId, project.name, ExportManager.State.Queued)
         startForegroundWith(buildProgressNotification(0, indeterminate = true))
 
@@ -159,12 +186,20 @@ class ExportService : Service() {
             }
         }
 
-        exportManager.start(
-            project = project,
-            resolution = resolution,
-            quality = quality,
-            destinationUri = Uri.parse(destination),
-        )
+        if (videoOptions != null) {
+            exportManager.start(
+                project = project,
+                options = videoOptions,
+                destinationUri = Uri.parse(destination),
+            )
+        } else {
+            exportManager.start(
+                project = project,
+                resolution = resolution,
+                quality = quality,
+                destinationUri = Uri.parse(destination),
+            )
+        }
     }
 
     private fun finish() {
@@ -312,6 +347,10 @@ class ExportService : Service() {
         const val EXTRA_RESOLUTION = "resolution"
         const val EXTRA_QUALITY = "quality"
         const val EXTRA_DESTINATION_URI = "destinationUri"
+        const val EXTRA_FPS = "exportFps"
+        const val EXTRA_BITRATE = "exportBitrate"
+        const val EXTRA_BITRATE_MODE = "exportBitrateMode"
+        const val EXTRA_CODEC = "exportCodec"
 
         fun startIntent(
             context: Context,
@@ -324,6 +363,27 @@ class ExportService : Service() {
             .putExtra(EXTRA_PROJECT_ID, projectId)
             .putExtra(EXTRA_RESOLUTION, resolution.name)
             .putExtra(EXTRA_QUALITY, quality.name)
+            .putExtra(EXTRA_DESTINATION_URI, destinationUri.toString())
+
+        /**
+         * v0.12.0 (interface): the FULL export configuration — fps, bitrate
+         * preset, VBR/CBR and codec ride along as extras (strings; the
+         * service decodes them back to the enums).
+         */
+        fun startIntent(
+            context: Context,
+            projectId: String,
+            options: ExportManager.VideoOptions,
+            destinationUri: Uri,
+        ): Intent = Intent(context, ExportService::class.java)
+            .setAction(ACTION_START)
+            .putExtra(EXTRA_PROJECT_ID, projectId)
+            .putExtra(EXTRA_RESOLUTION, options.resolution.name)
+            .putExtra(EXTRA_QUALITY, bitrateToQuality(options.bitrate).name)
+            .putExtra(EXTRA_FPS, options.fps.name)
+            .putExtra(EXTRA_BITRATE, options.bitrate.name)
+            .putExtra(EXTRA_BITRATE_MODE, options.mode.name)
+            .putExtra(EXTRA_CODEC, options.codec.name)
             .putExtra(EXTRA_DESTINATION_URI, destinationUri.toString())
 
         fun cancelIntent(context: Context): Intent =

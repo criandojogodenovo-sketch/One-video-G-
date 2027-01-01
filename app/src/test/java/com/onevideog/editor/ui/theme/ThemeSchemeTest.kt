@@ -7,18 +7,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Non-regression lock para a identidade "cartaz" (v0.11.0).
+ * Non-regression lock para a identidade "chama" (v0.12.0).
  *
- * JUSTIFICAÇÃO DA ACTUALIZAÇÃO: este teste fixava o tema escuro
- * grafite/laranja-glazed do v0.9.3 (#FF7A00, #12141A, #ECEBF0, …), que o
- * redesign cartaz APROVADO pelo proprietário substitui. O teste foi
- * reescrito com a MESMA força — todos os slots dos DOIS esquemas fixados ao
- * valor exacto — para os tokens novos; remover qualquer override volta a
- * deixar passar o baseline roxo do M3 e falha aqui.
+ * JUSTIFICAÇÃO DA ACTUALIZAÇÃO: este teste fixava o tema cartaz v0.11.0
+ * (escuro #050505), que o mockup APROVADO pelo proprietário substitui. O
+ * teste foi reescrito com a MESMA força — todos os slots dos DOIS esquemas
+ * fixados ao valor exacto — para os tokens novos; remover qualquer override
+ * volta a deixar passar o baseline roxo do M3 e falha aqui.
  *
- * Duas atmosferas, um sistema: shell claro (papel #FAF8F5, texto #111010) e
- * editor escuro (radial #1D1B1A→#050505, texto #FAF8F5). Acento laranja
- * #F23A12; sobre laranja o texto é SEMPRE preto.
+ * Duas atmosferas, um sistema: ESCURO por defeito (radial #1D1B1A→#0A0909,
+ * superfícies #1A1817, linhas #3A3533, texto #FAF8F5, secundário #C9C3BF,
+ * destaque #F23A12) e CLARO só nas definições (papel #FAF8F5, texto
+ * #111010). Sobre laranja o texto é SEMPRE preto.
  */
 class ThemeSchemeTest {
 
@@ -70,19 +70,25 @@ class ThemeSchemeTest {
 
     @Test
     fun `esquema escuro - fundo profundo e texto branco quente`() {
-        assertEquals(Color(0xFF050505), PosterDarkScheme.background)
+        assertEquals(Color(0xFF0A0909), PosterDarkScheme.background)
         assertEquals(Color(0xFFFAF8F5), PosterDarkScheme.onBackground)
         assertEquals(Color(0xFFFAF8F5), PosterDarkScheme.onSurface)
         assertEquals(Color(0xFFC9C3BF), PosterDarkScheme.onSurfaceVariant)
-        assertEquals(Color(0xFFC9C3BF), PosterDarkScheme.outlineVariant)
+        // v0.12.0: as LINHAS do escuro são #3A3533 (o secundário continua
+        // #C9C3BF para TEXTO secundário).
+        assertEquals(Color(0xFF3A3533), PosterDarkScheme.outlineVariant)
     }
 
     @Test
-    fun `esquema escuro - superfícies do editor`() {
+    fun `esquema escuro - superfícies e linhas do tema chama`() {
         assertEquals(Color(0xFF1D1B1A), PosterDarkScheme.surfaceVariant)
-        assertEquals(Color(0xFF1D1B1A), PosterDarkScheme.surfaceContainerHigh)
-        assertEquals(PosterDarkScheme.surfaceVariant, PosterDarkScheme.surfaceTint)
-        assertEquals(Color(0xFF141312), PosterDarkScheme.surfaceContainer)
+        assertEquals(Color(0xFF22201E), PosterDarkScheme.surfaceContainerHigh)
+        assertEquals(PosterDarkScheme.surface, PosterDarkScheme.surfaceTint)
+        // v0.12.0 (chama): superfície de cartões #1A1817, linhas #3A3533.
+        assertEquals(Color(0xFF1A1817), PosterDarkScheme.surface)
+        assertEquals(Color(0xFF1A1817), PosterDarkScheme.surfaceContainer)
+        assertEquals(Color(0xFF1A1817), PosterDarkScheme.secondaryContainer)
+        assertEquals(Color(0xFF3A3533), PosterDarkScheme.outlineVariant)
     }
 
     @Test
@@ -94,7 +100,7 @@ class ThemeSchemeTest {
     // ---------------------------------------------------------- tokens crus
 
     @Test
-    fun `tokens canónicos do cartaz`() {
+    fun `tokens canónicos do tema chama`() {
         assertEquals(Color(0xFFF23A12), PosterOrange)
         assertEquals(Color(0xFF111010), PosterInk)
         assertEquals(Color(0xFFFAF8F5), PosterPaper)
@@ -102,22 +108,28 @@ class ThemeSchemeTest {
         assertEquals(Color(0xFFC9C3BF), PosterLine)
         assertEquals(Color(0xFFE9E2DE), PosterPaperEdge)
         assertEquals(Color(0xFF1D1B1A), PosterEditorTop)
-        assertEquals(Color(0xFF050505), PosterEditorDeep)
+        assertEquals(Color(0xFF0A0909), PosterEditorDeep)
+        // v0.12.0: superfície e linhas do escuro.
+        assertEquals(Color(0xFF1A1817), PosterSurface)
+        assertEquals(Color(0xFF3A3533), PosterSurfaceLine)
     }
 
     @Test
-    fun `cantos rectos em todas as formas`() {
-        // OvgShapes expõe canto 0 em todos os níveis (RoundedCornerShape(0.dp)
-        // — o Shapes do M3 exige CornerBasedShape e 0dp É o canto recto
-        // canónico) — nenhum componente M3 arredonda cantos por defeito.
-        val recto = androidx.compose.foundation.shape.RoundedCornerShape(
-            androidx.compose.ui.unit.Dp(0f)
+    fun `cantos 12dp em tudo, 20dp no herói (v0_12_0)`() {
+        // OvgShapes expõe 12dp em todos os níveis (o mockup «chama»
+        // arredonda cantos); 20dp fica ao nível extraLarge — o reservado ao
+        // cartão herói do Início.
+        val c12 = androidx.compose.foundation.shape.RoundedCornerShape(
+            androidx.compose.ui.unit.Dp(12f)
         )
-        assertEquals(recto, OvgShapes.extraSmall)
-        assertEquals(recto, OvgShapes.small)
-        assertEquals(recto, OvgShapes.medium)
-        assertEquals(recto, OvgShapes.large)
-        assertEquals(recto, OvgShapes.extraLarge)
+        val c20 = androidx.compose.foundation.shape.RoundedCornerShape(
+            androidx.compose.ui.unit.Dp(20f)
+        )
+        assertEquals(c12, OvgShapes.extraSmall)
+        assertEquals(c12, OvgShapes.small)
+        assertEquals(c12, OvgShapes.medium)
+        assertEquals(c12, OvgShapes.large)
+        assertEquals(c20, OvgShapes.extraLarge)
     }
 
     @Test

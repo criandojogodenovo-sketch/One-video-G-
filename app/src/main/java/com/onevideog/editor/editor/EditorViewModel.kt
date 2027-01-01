@@ -85,6 +85,12 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
          * list forever (nothing invalidated when the files arrived).
          */
         val thumbRevision: Int = 0,
+        /**
+         * v0.12.0 (interface): track names HIDDEN from the timeline (the
+         * eye button of each track header). Session-only view state — the
+         * PROJECT is never touched; an empty set shows every track.
+         */
+        val hiddenTracks: Set<String> = emptySet(),
     )
 
     private val _ui = MutableStateFlow(UiState())
@@ -1938,6 +1944,24 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         ClipKind.VIDEO -> _ui.value.selectedClipId
         ClipKind.TEXT, ClipKind.IMAGE -> _ui.value.selectedOverlayId
         ClipKind.AUDIO -> _ui.value.selectedAudioClipId
+    }
+
+    /**
+     * v0.12.0 (interface): toggles a track's VISIBILITY in the timeline
+     * (the eye button of the track header). Session-only — the project's
+     * own visible/hidden flags are untouched (those remain in the LAYERS
+     * tool per overlay).
+     */
+    fun toggleTrackHidden(trackName: String) {
+        _ui.update {
+            it.copy(
+                hiddenTracks = if (trackName in it.hiddenTracks) {
+                    it.hiddenTracks - trackName
+                } else {
+                    it.hiddenTracks + trackName
+                },
+            )
+        }
     }
 
     fun setZoom(zoom: Float) {

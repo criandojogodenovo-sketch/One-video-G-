@@ -18,6 +18,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import androidx.compose.runtime.CompositionLocalProvider
 import com.onevideog.editor.data.LanguageMode
 import com.onevideog.editor.data.SettingsRepository
 import com.onevideog.editor.editor.EditorViewModel
@@ -34,11 +35,11 @@ import com.onevideog.editor.ui.theme.SystemBarsColor
  * Single-activity Compose app. Extends AppCompatActivity so that per-app
  * locales (AppCompatDelegate) work down to API 24 with autoStoreLocales.
  *
- * v0.11.0 (cartaz): duas atmosferas por destino — o SHELL (Início, Projetos,
- * Ajustes) é claro (papel #FAF8F5, vinheta suave); o EDITOR e a EXPORTAÇÃO
- * são escuros (radial #1D1B1A → #050505). O night mode do AppCompat fica em
- * NO para os recursos XML (fundo de janela) acompanharem o shell claro; os
- * ecrãs escuros pintam as barras de sistema através de [SystemBarsColor].
+ * v0.12.0 (chama): ESCURO por defeito — Início, Projetos, Editor e
+ * Exportação usam a vinheta escura (#1D1B1A → #0A0909); apenas as
+ * DEFINIÇÕES mantêm o papel claro (leitura de texto longo). O night mode
+ * do AppCompat fica em NO (recursos XML claros onde a app é clara); os
+ * ecrãs pintam as barras de sistema através de [SystemBarsColor].
  */
 class MainActivity : AppCompatActivity() {
 
@@ -55,10 +56,14 @@ class MainActivity : AppCompatActivity() {
                 // barras) seguem o papel; os ecrãs escuros pintam as suas.
                 AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
             }
-            OvgNavHost(
-                settings = settings,
-                applyLocale = { mode -> applyLocale(mode) },
-            )
+            CompositionLocalProvider(
+                LocalSettings provides settings,
+            ) {
+                OvgNavHost(
+                    settings = settings,
+                    applyLocale = { mode -> applyLocale(mode) },
+                )
+            }
         }
     }
 
@@ -79,20 +84,23 @@ val LocalSettings = staticCompositionLocalOf<SettingsRepository> {
     error("SettingsRepository not provided")
 }
 
-/** Atmosfera do shell: papel claro + barras de sistema claras. */
-@Composable
-private fun PosterShell(content: @Composable () -> Unit) {
-    OvgTheme(darkTheme = false) {
-        SystemBarsColor(color = PosterPaper)
-        content()
-    }
-}
-
-/** Atmosfera do editor: escuro + barras de sistema escuras. */
+/**
+ * v0.12.0: a atmosfera DEFAULT — escuro (Início, Projetos, Editor,
+ * Exportação) + barras de sistema escuras.
+ */
 @Composable
 private fun PosterDark(content: @Composable () -> Unit) {
     OvgTheme(darkTheme = true) {
         SystemBarsColor(color = PosterEditorDeep)
+        content()
+    }
+}
+
+/** v0.12.0: só as DEFINIÇÕES — papel claro + barras claras. */
+@Composable
+private fun PosterLight(content: @Composable () -> Unit) {
+    OvgTheme(darkTheme = false) {
+        SystemBarsColor(color = PosterPaper)
         content()
     }
 }
@@ -120,7 +128,7 @@ private fun OvgNavHost(
         popExitTransition = { fadeOut(tween(180)) + slideOutVertically(tween(220)) { it / 22 } },
     ) {
         composable("home") {
-            PosterShell {
+            PosterDark {
                 ProjectsScreen(
                     onOpenProject = { id -> navController.navigate("editor/$id") },
                     onOpenSettings = { navController.navigate("settings") },
@@ -157,9 +165,9 @@ private fun OvgNavHost(
             }
         }
         composable("settings") {
-            // v0.11.0: os Ajustes abrem a partir do Início — seguem o shell
-            // claro. (Chega ao shell claro no commit das definições.)
-            PosterShell {
+            // v0.12.0: as Definições são o ÚNICO ecrã claro (leitura de
+            // texto longo, luz do dia) — todo o resto é escuro.
+            PosterLight {
                 SettingsScreen(
                     settings = settings,
                     onBack = { navController.popBackStack() },

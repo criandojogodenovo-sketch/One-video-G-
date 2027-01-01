@@ -117,6 +117,8 @@ object CompositionFactory {
         project: OvgProject,
         resolution: ExportResolutionEnum,
         workDir: File,
+        /** v0.12.0 (interface): the picked FPS — the image-base items' frame rate (24/30/60). */
+        outputFps: Int = 30,
     ): Plan {
         val videoDurationMs = ProjectMath.videoDurationMs(project.clips)
         // Planned duration = what the OUTPUT FILE will actually contain.
@@ -181,7 +183,7 @@ object CompositionFactory {
         // 16:9, fixed aspect -> the project ratio), so normalized overlay
         // positions are identical in preview and export (parity).
         if (project.clips.isEmpty() && plannedDurationMs > 0) {
-            val base = buildBlackBaseItem(context, project, plannedDurationMs, workDir, fixedOutput, resolution.targetHeight)
+            val base = buildBlackBaseItem(context, project, plannedDurationMs, workDir, fixedOutput, resolution.targetHeight, outputFps)
             if (base == null) {
                 // Without the base item the video sequence is EMPTY and the
                 // Transformer fails with an opaque composition error — record
@@ -249,6 +251,8 @@ object CompositionFactory {
         /** v0.5.9: fixed-aspect output size (null = SOURCE — derived below). */
         fixedOutput: ExportConfig.OutputSize?,
         targetHeight: Int,
+        /** v0.12.0 (interface): the picked FPS of the export screen. */
+        outputFps: Int = 30,
     ): EditedMediaItem? {
         val aspect = when (val a = project.aspectEnum) {
             ProjectAspect.SOURCE -> 16f / 9f
@@ -311,7 +315,7 @@ object CompositionFactory {
                 .build(),
         )
             .setDurationUs(durationUs)
-            .setFrameRate(30)
+            .setFrameRate(outputFps)
             .setEffects(Effects(emptyList(), videoEffects))
             .build()
     }

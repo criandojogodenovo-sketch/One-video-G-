@@ -194,6 +194,7 @@
     <string name="export_resolution">Resolução</string>
     <string name="res_720">720p</string>
     <string name="res_1080">1080p</string>
+    <string name="res_2k">2K</string>
     <string name="export_quality">Qualidade</string>
     <string name="quality_low">Baixa</string>
     <string name="quality_medium">Média</string>
@@ -424,4 +425,17 @@
     <string name="style_preset_neon">Glow neon</string>
     <string name="style_note">Os estilos são cozidos no bitmap do overlay — a pré-visualização e a exportação renderizam exatamente os mesmos píxeis.</string>
     <string name="style_anim_note">Este texto tem animação de entrada — o estilo é ignorado enquanto a animação estiver ativa.</string>
+    <!-- v0.12.0 (chama) -->
+    <string name="flame_animations">Animações</string>
+    <string name="flame_animations_subtitle">Animação da chama do cartaz (frame estático quando desligada)</string>
+    <!-- v0.12.0 (chama): exportar -->
+    <string name="export_fps">FPS</string>
+    <string name="export_bitrate">Qualidade (bitrate)</string>
+    <string name="export_bitrate_mode">Modo de bitrate</string>
+    <string name="export_codec">Codec</string>
+    <string name="export_vbr_note">VBR: ficheiro menor · CBR: taxa constante</string>
+    <string name="export_codec_note">H.264: abre em tudo · H.265: ocupa menos</string>
+    <string name="export_2k_note">2K só aparece se o telemóvel suportar</string>
+    <string name="export_estimated_size">Tamanho estimado</string>
+    <string name="export_video">Exportar vídeo</string>
 </resources>

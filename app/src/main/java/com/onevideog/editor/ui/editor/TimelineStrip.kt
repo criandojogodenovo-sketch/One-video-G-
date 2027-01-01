@@ -25,6 +25,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,6 +56,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.onevideog.editor.R
 import com.onevideog.editor.data.Clip
 import com.onevideog.editor.editor.EditorViewModel
@@ -182,64 +185,42 @@ fun TimelineStrip(
             )
         }
 
-        Box(
+        // v0.12.0 (interface): CABEÇALHOS DE PISTA — a coluna fixa à esquerda
+        // (52dp) lista VÍDEO/TEXTO/IMAGEM/SOM com o BOTÃO DE OCULTAR (olho);
+        // o corpo da timeline desloca 52dp para a direita (a régua, os clips
+        // e as barras mantêm as coordenadas — só a origem x muda, o playhead
+        // fixo ao CENTRO da ÁREA DO CORPO).
+        val trackNames = remember(state.project?.overlays, state.project?.audioClips) {
+            visibleTrackNames(state.project)
+        }
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(220.dp)
-                .clipToBounds()
-                .onGloballyPositioned { viewportPx = it.size.width.toFloat() }
-                // v0.11.1 (BUG 4): THE timeline pan — a drag anywhere the
-                // children did not already consume scrubs the time under the
-                // fixed centre cursor. Everything still works because the
-                // child gesture consumers (pegs, handles, bar bodies,
-                // keyframe dots, taps) see the events FIRST; only the rest
-                // falls through to this detector.
-                .pointerInput(durationMs, scale.zoom, density.density) {
-                    detectDragGestures(
-                        onDragStart = { offset ->
-                            viewModel.beginScrub(
-                                pointerXpx = offset.x,
-                                mappedMs = null,
-                                scrollPx = viewportStartPx().roundToInt(),
-                                zoom = zoom,
-                                density = density.density,
-                                durationMs = durationMs,
-                            )
-                        },
-                        onDragEnd = {
-                            viewModel.endScrub(
-                                scrollPx = viewportStartPx().roundToInt(),
-                                zoom = zoom,
-                                density = density.density,
-                                durationMs = durationMs,
-                            )
-                        },
-                        onDragCancel = {
-                            viewModel.endScrub(
-                                scrollPx = viewportStartPx().roundToInt(),
-                                zoom = zoom,
-                                density = density.density,
-                                durationMs = durationMs,
-                            )
-                        },
-                    ) { change, dragAmount ->
-                        change.consume()
-                        // The tape follows the finger: the time under the
-                        // fixed cursor moves OPPOSITE to the drag.
-                        val deltaMs = com.onevideog.editor.editor.TimelineViewMath
-                            .dragDeltaMs(dragAmount.x, scale.msPerPx)
-                        viewModel.scrubTo(viewModel.ui.value.playheadMs + deltaMs)
-                    }
-                },
+                .onGloballyPositioned { viewportPx = it.size.width.toFloat() },
         ) {
-            Column(
+            TimelineTrackHeads(
+                viewModel = viewModel,
+                trackNames = trackNames,
+            )
+            Box(
                 modifier = Modifier
-                    .verticalScroll(vScroll)
-                    .offset {
-                        IntOffset(contentPanPx().roundToInt(), 0)
-                    }
-                    .fillMaxHeight(),
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .onGloballyPositioned { viewportPx = it.size.width.toFloat() },
             ) {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(vScroll)
+                        .offset {
+                            IntOffset(contentPanPx().roundToInt(), 0)
+                        }
+                        .fillMaxHeight(),
+                ) {
+                // v0.12.0 (interface): HIDDEN tracks skip their rows — the
+                // eye of the track header (view density only; the project,
+                // preview and export are untouched).
+                val hidden = state.hiddenTracks
                 // Scrub ruler: TAP to move the playhead absolutely. Drags
                 // on it fall through to the timeline pan (BUG 4) — the ruler
                 // no longer carries its own drag detector, so its absolute
@@ -250,6 +231,7 @@ fun TimelineStrip(
                     scale = scale,
                     viewModel = viewModel,
                 )
+                // (a pista VÍDEO oculta colapsa abaixo — ver o guarda do Box)
                 // Video track — v0.6.0 (H4): between every adjacent pair a
                 // TransitionBadge (⚡ when a transition exists, a dim + when
                 // the pair has none) opens the TransitionSheet.
@@ -261,7 +243,7 @@ fun TimelineStrip(
                 // The track box spans the same width the ruler spans, so the
                 // far end keeps the trailing drag space the old 240.dp spacer
                 // provided.
-                Box(
+                if (TRACK_VIDEO !in hidden) Box(
                     modifier = Modifier
                         .width(
                             with(density) {
@@ -351,7 +333,8 @@ fun TimelineStrip(
                 val audioAssignments = remember(project.audioClips) {
                     com.onevideog.editor.editor.AudioLanePacker.pack(project.audioClips)
                 }
-                val audioLaneCount = (audioAssignments.maxOfOrNull { it.lane } ?: -1) + 1
+                val audioLaneCount = if (TRACK_AUDIO in hidden) 0
+                else (audioAssignments.maxOfOrNull { it.lane } ?: -1) + 1
                 for (lane in 0 until audioLaneCount) {
                     Box(modifier = Modifier.fillMaxWidth()) {
                         audioAssignments
@@ -378,27 +361,112 @@ fun TimelineStrip(
                             .clickable(onClick = onAddAudio),
                     )
                 }
-                // Overlay lanes (deterministic lane packing)
-                OverlayTrackLanes(
-                    scale = scale,
-                    viewModel = viewModel,
-                    onOpenTool = onOpenTool,
+                // Overlay lanes (deterministic lane packing) — hidden
+                // TEXT/IMAGEM tracks skip them.
+                if (TRACK_TEXT !in hidden && TRACK_IMAGE !in hidden) {
+                    OverlayTrackLanes(
+                        scale = scale,
+                        viewModel = viewModel,
+                        onOpenTool = onOpenTool,
+                    )
+                }
+                }
+                // The FIXED-CENTRE playhead — drawn ONCE at the BODY's centre
+                // (BUG 4: «o cursor fixo ao centro»); the content pans under it.
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                (viewportPx / 2f - 1.dp.toPx()).roundToInt(),
+                                0,
+                            )
+                        }
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.primary),
                 )
             }
-            // The FIXED-CENTRE playhead — drawn ONCE at the viewport centre
-            // (BUG 4: «o cursor fixo ao centro»); the content pans under it.
-            Box(
+        }
+    }
+}
+
+/**
+ * v0.12.0 (interface): the CANONICAL track names of the timeline — VIDEO is
+ * always present; TEXT / IMAGE / SOM only when the project holds elements
+ * of that kind (mockup: V2/TXT/VI/SOM condensed to the stable canonical
+ * set). Pure — JVM-tested by TimelineTrackNamesTest.
+ */
+internal fun visibleTrackNames(project: com.onevideog.editor.data.OvgProject?): List<String> {
+    if (project == null) return listOf(TRACK_VIDEO)
+    return buildList {
+        add(TRACK_VIDEO)
+        if (project.overlays.any { it.isText }) add(TRACK_TEXT)
+        if (project.overlays.any { !it.isText }) add(TRACK_IMAGE)
+        if (project.audioClips.isNotEmpty()) add(TRACK_AUDIO)
+    }
+}
+
+internal const val TRACK_VIDEO = "VIDEO"
+internal const val TRACK_TEXT = "TEXT"
+internal const val TRACK_IMAGE = "IMAGEM"
+internal const val TRACK_AUDIO = "SOM"
+
+/**
+ * v0.12.0 (interface): the track-header column — each row: the NAME (mono,
+ * secundário) + the EYE (hide/show that track's rows in the timeline; a
+ * hidden track keeps editing/preview/export untouched — this is view
+ * density, not data).
+ */
+@Composable
+private fun TimelineTrackHeads(
+    viewModel: EditorViewModel,
+    trackNames: List<String>,
+) {
+    val state by viewModel.ui.collectAsState()
+    Column(
+        modifier = Modifier
+            .width(56.dp)
+            .fillMaxHeight()
+            .padding(top = 26.dp), // alinha com o corpo (por baixo da régua)
+    ) {
+        trackNames.forEach { name ->
+            Row(
                 modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            (viewportPx / 2f - 1.dp.toPx()).roundToInt(),
-                            0,
-                        )
-                    }
-                    .width(2.dp)
-                    .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.primary),
-            )
+                    .fillMaxWidth()
+                    .height(
+                        when (name) {
+                            TRACK_VIDEO -> 54.dp
+                            TRACK_TEXT, TRACK_IMAGE -> 30.dp
+                            else -> 38.dp // SOM (as linhas de áudio)
+                        },
+                    )
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    name,
+                    style = MaterialTheme.typography.labelSmall,
+                    letterSpacing = 1.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = { viewModel.toggleTrackHidden(name) },
+                    modifier = Modifier.size(24.dp),
+                ) {
+                    Icon(
+                        if (name in state.hiddenTracks) {
+                            Icons.Filled.VisibilityOff
+                        } else {
+                            Icons.Filled.Visibility
+                        },
+                        contentDescription = name,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
         }
     }
 }

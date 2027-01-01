@@ -59,7 +59,12 @@ class ShaderUniformContractTest {
                 Regex("""(?:uniform|attribute)\s+\w+\s+(\w+)""")
                     .findAll(code).map { it.groupValues[1] }
             }.toSet()
+        // v0.12.0: the AGSL flame (RuntimeShader.setFloatUniform) is a DIFFERENT
+        // API from Media3's GlProgram glue this contract asserts — scanning
+        // it would flag u_res/u_time against the Media3 GLSL set. The flame's
+        // uniform contract is pinned by FlameShaderSourceTest.
         val sources = productionKotlinSources()
+            .filter { (file, _) -> file.name != "FlameEffect.kt" }
         val setter = Regex(
             """set(?:BufferAttribute|SamplerTexIdUniform|IntUniform|IntsUniform|FloatUniform|FloatsUniform)\(\s*"([^"]+)"""",
         )

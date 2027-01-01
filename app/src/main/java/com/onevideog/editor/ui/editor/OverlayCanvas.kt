@@ -1099,7 +1099,9 @@ private fun PlacedOverlay.distanceTo(point: Offset): Float =
  * so dead handles would only invite taps that do nothing.
  */
 private fun DrawScope.drawSelectionChrome(placed: PlacedOverlay, interactive: Boolean) {
-    val accent = Color(0xFFFF7A00)
+    // v0.12.0 (chama): the gizmo accent follows the app's destaque
+    // #F23A12 (was the old glazed orange #FF7A00).
+    val accent = Color(0xFFF23A12)
     val zone = 24.dp.toPx()
     val handleR = zone * 0.5f
     val left = placed.centerX - placed.widthPx / 2f
