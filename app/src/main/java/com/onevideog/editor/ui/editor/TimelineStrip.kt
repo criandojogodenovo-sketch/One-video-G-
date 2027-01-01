@@ -95,6 +95,11 @@ import kotlin.math.roundToInt
  * ruler tap seeks absolutely, clip/bar taps select (and open the tool).
  * Zoom, pegs, handles and selection keep their own gesture consumers and
  * never reach the pan detector.
+ *
+ * v0.12.1 (RONDA 4, PONTO 1): the pan detector itself is now REAL — the
+ * protocol's missing caller (beginScrub/scrubTo/endScrub) is the
+ * pointerInput on the BODY Box below, driving the pure
+ * [com.onevideog.editor.editor.ScrubDragSession] (JVM-tested).
  */
 @Composable
 fun TimelineStrip(
@@ -160,6 +165,13 @@ fun TimelineStrip(
         }
 
         val vScroll = rememberScrollState()
+        // v0.12.1 (RONDA 4, PONTO 1 — «não há nenhum chamador de
+        // beginScrub/scrubTo/endScrub»): the pan gesture's pure math —
+        // created fresh on every drag START from the CURRENT playhead, so
+        // the session can never run on a stale composition-time snapshot.
+        var scrubSession by remember {
+            mutableStateOf<com.onevideog.editor.editor.ScrubDragSession?>(null)
+        }
         // Real viewport width in px (v0.2.4): the follow window was once a
         // hard-coded 600 px — wrong at any density. Under the fixed-cursor
         // model the window IS the container width, always.
@@ -207,7 +219,61 @@ fun TimelineStrip(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .onGloballyPositioned { viewportPx = it.size.width.toFloat() },
+                    .onGloballyPositioned { viewportPx = it.size.width.toFloat() }
+                    // v0.12.1 (RONDA 4, PONTO 1): the timeline PAN — the
+                    // missing caller of the scrub protocol. A drag anywhere
+                    // over the timeline BODY (ruler, clip bodies, empty
+                    // space) drives the fixed-cursor scrub: the tape pans
+                    // under the centre playhead, the time moves the OPPOSITE
+                    // way, the preview freezes for the gesture and follows
+                    // with ONE seek at the end ([EditorViewModel.endScrub] —
+                    // the PlayheadGate pipeline was already waiting for these
+                    // calls since v0.2.4). Children that consume the gesture
+                    // FIRST (trim pegs, bar bodies/edge handles, keyframe
+                    // dots, taps) never reach this detector — the child
+                    // handler consumes the moves, so the pan's touch-slop
+                    // watch cancels and the specialised gesture wins.
+                    .pointerInput(scale.zoom, density.density, durationMs) {
+                        detectDragGestures(
+                            onDragStart = { start ->
+                                scrubSession = com.onevideog.editor.editor
+                                    .ScrubDragSession(
+                                        viewModel.ui.value.playheadMs,
+                                        durationMs,
+                                        scale.msPerPx,
+                                    )
+                                viewModel.beginScrub(
+                                    pointerXpx = start.x,
+                                    mappedMs = viewModel.ui.value.playheadMs,
+                                    zoom = scale.zoom,
+                                    density = density.density,
+                                    durationMs = durationMs,
+                                )
+                            },
+                            onDragEnd = {
+                                scrubSession = null
+                                viewModel.endScrub(
+                                    mappedMs = viewModel.ui.value.playheadMs,
+                                    zoom = scale.zoom,
+                                    density = density.density,
+                                    durationMs = durationMs,
+                                )
+                            },
+                            onDragCancel = {
+                                scrubSession = null
+                                viewModel.endScrub(
+                                    mappedMs = viewModel.ui.value.playheadMs,
+                                    zoom = scale.zoom,
+                                    density = density.density,
+                                    durationMs = durationMs,
+                                )
+                            },
+                        ) { change, dragAmount ->
+                            change.consume()
+                            val s = scrubSession ?: return@detectDragGestures
+                            viewModel.scrubTo(s.drag(dragAmount.x))
+                        }
+                    },
             ) {
                 Column(
                     modifier = Modifier
