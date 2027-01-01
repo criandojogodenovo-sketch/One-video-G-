@@ -198,12 +198,16 @@ fun TimelineStrip(
         }
 
         // v0.12.0 (interface): CABEÇALHOS DE PISTA — a coluna fixa à esquerda
-        // (52dp) lista VÍDEO/TEXTO/IMAGEM/SOM com o BOTÃO DE OCULTAR (olho);
-        // o corpo da timeline desloca 52dp para a direita (a régua, os clips
-        // e as barras mantêm as coordenadas — só a origem x muda, o playhead
-        // fixo ao CENTRO da ÁREA DO CORPO).
-        val trackNames = remember(state.project?.overlays, state.project?.audioClips) {
-            visibleTrackNames(state.project)
+        // lista as pistas com o BOTÃO DE OCULTAR (olho); o corpo da timeline
+        // desloca para a direita (a régua, os clips e as barras mantêm as
+        // coordenadas — só a origem x muda, o playhead fixo ao CENTRO da
+        // ÁREA DO CORPO).
+        // v0.12.1 (RONDA 4, PONTO 3 — «alinhar os nomes VID/TEX/IMA/SOM com
+        // as pistas»): the heads are (name, heightDp) pairs computed by the
+        // SAME packers as the body rows — VID/SOM/TEX/IMA in the BODY's draw
+        // order, each label sitting exactly next to the rows it names.
+        val trackHeads = remember(state.project?.overlays, state.project?.audioClips) {
+            timelineTrackHeads(state.project)
         }
         Row(
             modifier = Modifier
@@ -213,7 +217,7 @@ fun TimelineStrip(
         ) {
             TimelineTrackHeads(
                 viewModel = viewModel,
-                trackNames = trackNames,
+                heads = trackHeads,
             )
             Box(
                 modifier = Modifier
@@ -311,6 +315,10 @@ fun TimelineStrip(
                 // provided.
                 if (TRACK_VIDEO !in hidden) Box(
                     modifier = Modifier
+                        // v0.12.1 (PONTO 3): a FIXED row height (was the
+                        // clips' natural height) — the VID header's 64dp is
+                        // now 1:1 with the body row, always.
+                        .height(TRACK_VIDEO_ROW_DP.dp)
                         .width(
                             with(density) {
                                 scale.timeToPx(spanMs + 4_000L).toDp()
@@ -431,11 +439,23 @@ fun TimelineStrip(
                 // lanes DRAWN — esbatida (dimmed) — so the user can see and
                 // RE-activate it; the eye now hides the track from the
                 // PREVIEW (OverlayLayer), not from the timeline.
+                // v0.12.1 (PONTO 3): TEX lanes and IMA lanes are SEPARATE
+                // groups (each kind packs its own lanes) so the TEX and IMA
+                // labels sit exactly on their own rows — text first, images
+                // after, matching the header order.
                 OverlayTrackLanes(
                     scale = scale,
                     viewModel = viewModel,
                     onOpenTool = onOpenTool,
-                    dimmed = TRACK_TEXT in hidden || TRACK_IMAGE in hidden,
+                    textOnly = true,
+                    dimmed = TRACK_TEXT in hidden,
+                )
+                OverlayTrackLanes(
+                    scale = scale,
+                    viewModel = viewModel,
+                    onOpenTool = onOpenTool,
+                    textOnly = false,
+                    dimmed = TRACK_IMAGE in hidden,
                 )
                 }
                 // The FIXED-CENTRE playhead — drawn ONCE at the BODY's centre
@@ -458,24 +478,59 @@ fun TimelineStrip(
 }
 
 /**
- * v0.12.0 (interface): the CANONICAL track names of the timeline — VIDEO is
- * always present; TEXT / IMAGE / SOM only when the project holds elements
- * of that kind (mockup: V2/TXT/VI/SOM condensed to the stable canonical
- * set). Pure — JVM-tested by TimelineTrackNamesTest.
+ * v0.12.0 (interface): the CANONICAL track names of the timeline.
+ * v0.12.1 (RONDA 4, PONTO 3 — «alinhar os nomes VID/TEX/IMA/SOM com as
+ * pistas»): the names are the 3-letter set VID/SOM/TEX/IMA — and they now
+ * follow the ORDER the BODY draws the rows (video, then AUDIO lanes, then
+ * the TEXT lanes, then the IMAGE lanes) so every label sits next to ITS
+ * rows. Pure — JVM-tested by TimelineTrackNamesTest.
  */
 internal fun visibleTrackNames(project: com.onevideog.editor.data.OvgProject?): List<String> {
-    if (project == null) return listOf(TRACK_VIDEO)
+    return timelineTrackHeads(project).map { it.first }
+}
+
+/**
+ * v0.12.1 (PONTO 3): the track-header rows — (name, heightDp) — aligned
+ * 1:1 with the BODY rows of the timeline (the same packers decide the
+ * lane counts): VID (64 dp), SOM (38 dp × visible audio lanes), TEX
+ * (30 dp × visible text lanes), IMA (30 dp × visible image lanes). Pure —
+ * JVM-tested.
+ */
+internal fun timelineTrackHeads(
+    project: com.onevideog.editor.data.OvgProject?,
+): List<Pair<String, Float>> {
+    if (project == null) return listOf(TRACK_VIDEO to TRACK_VIDEO_ROW_DP)
+    val audioLanes = if (project.audioClips.isEmpty()) 0
+    else ((com.onevideog.editor.editor.AudioLanePacker.pack(project.audioClips)
+        .maxOfOrNull { it.lane } ?: -1) + 1)
+    val textOverlays = project.overlays.filter { it.isText }
+    val imageOverlays = project.overlays.filter { !it.isText }
+    val textLanes = visibleOverlayLanes(textOverlays)
+    val imageLanes = visibleOverlayLanes(imageOverlays)
     return buildList {
-        add(TRACK_VIDEO)
-        if (project.overlays.any { it.isText }) add(TRACK_TEXT)
-        if (project.overlays.any { !it.isText }) add(TRACK_IMAGE)
-        if (project.audioClips.isNotEmpty()) add(TRACK_AUDIO)
+        add(TRACK_VIDEO to TRACK_VIDEO_ROW_DP)
+        if (audioLanes > 0) add(TRACK_AUDIO to TRACK_AUDIO_ROW_DP * audioLanes)
+        if (textLanes > 0) add(TRACK_TEXT to TRACK_OVERLAY_ROW_DP * textLanes)
+        if (imageLanes > 0) add(TRACK_IMAGE to TRACK_OVERLAY_ROW_DP * imageLanes)
     }
 }
 
-internal const val TRACK_VIDEO = "VIDEO"
-internal const val TRACK_TEXT = "TEXT"
-internal const val TRACK_IMAGE = "IMAGEM"
+/** Visible lanes of a packed overlay group (the body caps at 4 per kind). */
+internal fun visibleOverlayLanes(overlays: List<com.onevideog.editor.data.OverlayItem>): Int {
+    if (overlays.isEmpty()) return 0
+    val laneCount = (com.onevideog.editor.editor.LanePacker.pack(overlays)
+        .maxOfOrNull { it.lane } ?: -1) + 1
+    return laneCount.coerceAtMost(com.onevideog.editor.editor.LanePacker.MAX_LANES_DRAWN)
+}
+
+/** Row heights (dp) shared by the body rows and the header column. */
+internal const val TRACK_VIDEO_ROW_DP = 64f
+internal const val TRACK_AUDIO_ROW_DP = 38f
+internal const val TRACK_OVERLAY_ROW_DP = 30f
+
+internal const val TRACK_VIDEO = "VID"
+internal const val TRACK_TEXT = "TEX"
+internal const val TRACK_IMAGE = "IMA"
 internal const val TRACK_AUDIO = "SOM"
 
 /**
@@ -483,11 +538,14 @@ internal const val TRACK_AUDIO = "SOM"
  * secundário) + the EYE (hide/show that track's rows in the timeline; a
  * hidden track keeps editing/preview/export untouched — this is view
  * density, not data).
+ * v0.12.1 (RONDA 4, PONTO 3): the row heights come from
+ * [timelineTrackHeads] (the SAME packers/caps the body uses), so every label
+ * is vertically 1:1 with the rows it names.
  */
 @Composable
 private fun TimelineTrackHeads(
     viewModel: EditorViewModel,
-    trackNames: List<String>,
+    heads: List<Pair<String, Float>>,
 ) {
     val state by viewModel.ui.collectAsState()
     Column(
@@ -496,17 +554,11 @@ private fun TimelineTrackHeads(
             .fillMaxHeight()
             .padding(top = 26.dp), // alinha com o corpo (por baixo da régua)
     ) {
-        trackNames.forEach { name ->
+        heads.forEach { (name, heightDp) ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(
-                        when (name) {
-                            TRACK_VIDEO -> 54.dp
-                            TRACK_TEXT, TRACK_IMAGE -> 30.dp
-                            else -> 38.dp // SOM (as linhas de áudio)
-                        },
-                    )
+                    .height(heightDp.dp)
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

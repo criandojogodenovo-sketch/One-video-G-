@@ -342,39 +342,44 @@ internal fun AudioTrackRow(
                         .background(MaterialTheme.colorScheme.secondary),
                 )
             }
+            } // v0.12.1 (PONTO 2): end of the selected-gate around the handles
         }
     }
 }
-
-private const val MAX_LANES_DRAWN = 4
 
 /**
  * Overlay timeline lanes: deterministic [LanePacker] rows; overlapping
  * overlays each get their own lane. Every bar shows a type icon + name,
  * keyframe markers, supports select (tap), move (body drag) and trim
  * (left/right edge handles).
+ * v0.12.1 (RONDA 4, PONTO 3): each KIND packs its OWN lanes —
+ * [textOnly] picks the group (true = TEXT lanes, false = IMAGE lanes) so
+ * the TEX and IMA header labels sit on their own rows.
  */
 @Composable
 internal fun OverlayTrackLanes(
     scale: TimelineScale,
     viewModel: EditorViewModel,
     onOpenTool: (Tool) -> Unit,
+    /** v0.12.1 (PONTO 3): draw only the TEXT overlays (false = IMAGE ones). */
+    textOnly: Boolean = true,
     /** PR#34 (ponto 5): true when the track is hidden — lanes stay DRAWN, dimmed. */
     dimmed: Boolean = false,
 ) {
     val state by viewModel.ui.collectAsState()
     val project = state.project ?: return
-    if (project.overlays.isEmpty()) return
+    val ofKind = project.overlays.filter { it.isText == textOnly }
+    if (ofKind.isEmpty()) return
     val videoEndMs = com.onevideog.editor.editor.ProjectMath.videoDurationMs(project.clips)
-    val assignments = remember(project.overlays) { LanePacker.pack(project.overlays) }
+    val assignments = remember(ofKind) { LanePacker.pack(ofKind) }
     val laneCount = (assignments.maxOfOrNull { it.lane } ?: -1) + 1
-    val visibleLanes = laneCount.coerceAtMost(MAX_LANES_DRAWN)
+    val visibleLanes = laneCount.coerceAtMost(LanePacker.MAX_LANES_DRAWN)
 
     for (lane in 0 until visibleLanes) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(30.dp),
+                .height(TRACK_OVERLAY_ROW_DP.dp),
         ) {
             assignments
                 .filter { it.lane == lane }

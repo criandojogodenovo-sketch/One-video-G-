@@ -22,6 +22,14 @@ object LanePacker {
     data class Assignment(val overlay: OverlayItem, val lane: Int)
 
     /**
+     * v0.12.1 (RONDA 4, PONTO 3): the display cap of overlay lanes PER KIND
+     * (was `private MAX_LANES_DRAWN` inside TimelineTracks.kt) — promoted so
+     * the pure [timelineTrackHeads] computes the header heights with the
+     * SAME cap the body draws with (the two can never disagree).
+     */
+    const val MAX_LANES_DRAWN = 4
+
+    /**
      * Packs valid intervals (end > start) into lanes. Zero-length and
      * negative intervals are ignored (they render nothing and would corrupt
      * lane reuse).
