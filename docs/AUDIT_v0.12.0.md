@@ -5,8 +5,8 @@ Entrega: `feat/flame-interface-v0.12.0` → **PR #34** (base
 `bugfix/flame-ronda-1`, **SEM MERGE**). versionCode **35**, versionName
 **0.12.0.1** (ronda de fixes do PR #34 incluída na MESMA branch).
 
-Suíte: `testReleaseUnitTest` **762 testes / 0 falhas** (722 na base + 40
-novos — nenhum teste enfraquecido; o `ShaderUniformContractTest` existente
+Suíte: `testReleaseUnitTest` **768 testes / 0 falhas** (722 na base + 40
+da interface, +6 da ronda de fixes do PR #34 — nenhum teste enfraquecido; o `ShaderUniformContractTest` existente
 aprendeu a distinguir o glue Media3 do RuntimeShader AGSL — o contract da
 chama tem o SEU teste, FlameShaderSourceTest). Sem dependências novas (a
 API AGSL/RuntimeShader é do próprio Android 13+; MediaCodecList também).
@@ -147,8 +147,9 @@ inalteradas).
 
 ## REGRAS cumpridas
 
-Testes reforçados (40 novos, zero removidos/enfraquecidos); sem
-dependências novas; nenhuma função desaparece; versionCode 34.
+Testes reforçados (46 novos no total, zero removidos/enfraquecidos); sem
+dependências novas; nenhuma função desaparece; versionCode **35**
+(0.12.0.1) — bump dedicado à ronda de fixes do PR #34.
 
 ## Checklist do telemóvel
 
