@@ -112,7 +112,9 @@ internal fun AudioTrackRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(38.dp),
+            // v0.12.1 (PONTO 3): the shared row height — the SOM header's
+            // per-lane height (TRACK_AUDIO_ROW_DP) is 1:1 with this row.
+            .height(TRACK_AUDIO_ROW_DP.dp),
     ) {
         Box(
             modifier = Modifier
@@ -245,6 +247,15 @@ internal fun AudioTrackRow(
             // v0.3.0: 24 dp targets; v0.11.1 (BUG 3): the width SHRINKS to fit
             // the bar — a narrow bar's handles never overlap each other or
             // the neighbours ([TimelineViewMath.barHandleWidthDp]).
+            // v0.12.1 (RONDA 4, PONTO 2 — «pegas de corte só reagem no clip
+            // já SELECCIONADO»): the handles exist ONLY on the SELECTED bar.
+            // They used to run their detectDragGestures unconditionally, so a
+            // drag that merely grazed the edge of an UNSELECTED bar started
+            // trimming it — shortening a clip the user never chose. Now the
+            // first tap selects (the body tap below), and an unselected-edge
+            // drag falls through to the TIMELINE PAN (fixed-cursor scrub) —
+            // an accidental drag can never shorten anything.
+            if (selected) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
@@ -576,6 +587,11 @@ private fun OverlayBar(
         // Left edge trim handle (on top of the body).
         // v0.3.0: 24 dp targets; v0.11.1 (BUG 3): the width SHRINKS to fit
         // the bar ([TimelineViewMath.barHandleWidthDp]).
+        // v0.12.1 (RONDA 4, PONTO 2): the handles exist ONLY on the
+        // SELECTED bar (same rule as the video track's trim pegs) — an edge
+        // drag on an unselected bar falls through to the TIMELINE PAN and
+        // can never trim it by accident. The first tap selects.
+        if (selected) {
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
@@ -651,6 +667,7 @@ private fun OverlayBar(
                     .background(MaterialTheme.colorScheme.primary),
             )
         }
+        } // v0.12.1 (PONTO 2): end of the selected-gate around the handles
         // v0.9.3: live duration chip while trimming (the SAME language as
         // the video track's pegs).
         if ((liveStart != null || liveEnd != null) && endMs > startMs) {
