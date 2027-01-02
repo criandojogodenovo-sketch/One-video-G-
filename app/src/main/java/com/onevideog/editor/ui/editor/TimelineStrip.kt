@@ -175,6 +175,24 @@ fun TimelineStrip(
         var scrubSession by remember {
             mutableStateOf<com.onevideog.editor.editor.ScrubDragSession?>(null)
         }
+        // v0.12.2 (RONDA 5, PONTO 9 — «no editor: scrub»): duration and
+        // event count of ONE pan gesture (SCRUB_PERF).
+        var scrubStartedAt by remember { mutableStateOf(0L) }
+        var scrubEvents by remember { mutableStateOf(0) }
+        fun logScrubPerf(how: String) {
+            if (scrubStartedAt == 0L) return
+            com.onevideog.editor.diag.DiagnosticsLogger.d(
+                "timeline", "SCRUB_PERF", null,
+                "timeline pan gesture",
+                meta = listOf(
+                    "how" to how,
+                    "ms" to (android.os.SystemClock.elapsedRealtime() - scrubStartedAt).toString(),
+                    "events" to scrubEvents.toString(),
+                    "zoom" to zoom.toString(),
+                ),
+            )
+            scrubStartedAt = 0L
+        }
         // Real viewport width in px (v0.2.4): the follow window was once a
         // hard-coded 600 px — wrong at any density. Under the fixed-cursor
         // model the window IS the container width, always.
@@ -270,6 +288,8 @@ fun TimelineStrip(
                     .pointerInput(scale.zoom, density.density, durationMs) {
                         detectDragGestures(
                             onDragStart = { start ->
+                                scrubStartedAt = android.os.SystemClock.elapsedRealtime()
+                                scrubEvents = 0
                                 scrubSession = com.onevideog.editor.editor
                                     .ScrubDragSession(
                                         viewModel.ui.value.playheadMs,
@@ -285,6 +305,7 @@ fun TimelineStrip(
                                 )
                             },
                             onDragEnd = {
+                                logScrubPerf("end")
                                 scrubSession = null
                                 viewModel.endScrub(
                                     mappedMs = viewModel.ui.value.playheadMs,
@@ -294,6 +315,7 @@ fun TimelineStrip(
                                 )
                             },
                             onDragCancel = {
+                                logScrubPerf("cancel")
                                 scrubSession = null
                                 viewModel.endScrub(
                                     mappedMs = viewModel.ui.value.playheadMs,
@@ -304,6 +326,7 @@ fun TimelineStrip(
                             },
                         ) { change, dragAmount ->
                             change.consume()
+                            scrubEvents++
                             val s = scrubSession ?: return@detectDragGestures
                             viewModel.scrubTo(s.drag(dragAmount.x))
                         }

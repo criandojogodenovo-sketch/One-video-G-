@@ -31,6 +31,7 @@ import com.onevideog.editor.editor.ColorMatrixMath
 import com.onevideog.editor.editor.EditorViewModel
 import com.onevideog.editor.editor.TimelineLogic
 import com.onevideog.editor.ui.home.formatDuration
+import androidx.compose.ui.layout.onGloballyPositioned
 
 /** Bottom tool sheets. Each tool edits the selected (or containing) clip. */
 enum class Tool(val labelRes: Int) {
@@ -60,7 +61,14 @@ fun ToolSheet(
     viewModel: EditorViewModel,
     onDismiss: () -> Unit,
     onOpenTool: (Tool) -> Unit = {},
+    /**
+     * v0.12.2 (RONDA 5, PONTO 9 — «no editor: painéis»): when the user asked
+     * for the sheet (SystemClock ms); the sheet logs SHEET_OPEN when its
+     * content is first laid out. 0 = unknown.
+     */
+    requestedAtMs: Long = 0L,
 ) {
+    val composedAtMs = remember { android.os.SystemClock.elapsedRealtime() }
     val state by viewModel.ui.collectAsState()
     val project = state.project ?: return
 
@@ -75,9 +83,27 @@ fun ToolSheet(
     com.onevideog.editor.ui.theme.FlameSheet(
         onDismissRequest = onDismiss,
     ) {
+        // v0.12.2 (PONTO 9): the sheet's first layout — the open latency
+        // (since the request and since the composition).
+        var openLogged by remember { mutableStateOf(false) }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .onGloballyPositioned {
+                    if (!openLogged) {
+                        openLogged = true
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        com.onevideog.editor.diag.DiagnosticsLogger.d(
+                            "editor", "SHEET_OPEN", null,
+                            "tool sheet first layout",
+                            meta = listOf(
+                                "tool" to tool.name,
+                                "sinceRequestMs" to if (requestedAtMs == 0L) "-1" else (now - requestedAtMs).toString(),
+                                "sinceComposeMs" to (now - composedAtMs).toString(),
+                            ),
+                        )
+                    }
+                }
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -47,6 +47,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // v0.12.2 (RONDA 5, PONTO 9 — «travagens»): the activity mark and the
+        // frame-pacing monitor (FRAME_SLOW per screen, with/without animation).
+        com.onevideog.editor.diag.AppStartup.markActivity(android.os.SystemClock.elapsedRealtime())
+        com.onevideog.editor.diag.FramePacingMonitor.install(this)
         settings = SettingsRepository(this)
         applyLocale(settings.language.value)
 
@@ -139,6 +143,10 @@ private fun OvgNavHost(
 ) {
     val navController = rememberNavController()
     val editorViewModel: EditorViewModel = viewModel()
+    // v0.12.2 (PONTO 9): the monitor knows whether the flame animates.
+    androidx.compose.runtime.LaunchedEffect(settings) {
+        settings.flameAnimations.collect { com.onevideog.editor.diag.FramePacingMonitor.setAnimations(it) }
+    }
 
     // Transições suaves entre ecrãs — fade + slide curto, 200-350 ms,
     // amigas da GPU (sem shared-element, sem blur).
@@ -155,6 +163,7 @@ private fun OvgNavHost(
         popExitTransition = { fadeOut(tween(180)) + slideOutVertically(tween(220)) { it / 22 } },
     ) {
         composable("home") {
+            androidx.compose.runtime.LaunchedEffect(Unit) { com.onevideog.editor.diag.FramePacingMonitor.setScreen("home") }
             PosterDark {
                 ProjectsScreen(
                     onOpenProject = { id -> navController.navigate("editor/$id") },
@@ -168,6 +177,7 @@ private fun OvgNavHost(
             arguments = listOf(navArgument("projectId") { }),
         ) { entry ->
             val projectId = entry.arguments?.getString("projectId").orEmpty()
+            androidx.compose.runtime.LaunchedEffect(Unit) { com.onevideog.editor.diag.FramePacingMonitor.setScreen("editor") }
             PosterDark {
                 EditorScreen(
                     projectId = projectId,
@@ -182,6 +192,7 @@ private fun OvgNavHost(
             arguments = listOf(navArgument("projectId") { }),
         ) { entry ->
             val projectId = entry.arguments?.getString("projectId").orEmpty()
+            androidx.compose.runtime.LaunchedEffect(Unit) { com.onevideog.editor.diag.FramePacingMonitor.setScreen("export") }
             PosterDark {
                 ExportScreen(
                     projectId = projectId,
@@ -192,6 +203,7 @@ private fun OvgNavHost(
             }
         }
         composable("settings") {
+            androidx.compose.runtime.LaunchedEffect(Unit) { com.onevideog.editor.diag.FramePacingMonitor.setScreen("settings") }
             // v0.12.0: as Definições eram o ÚNICO ecrã claro (leitura de
             // texto longo, luz do dia) — todo o resto é escuro.
             // v0.12.2 (RONDA 5, PONTO 5 — «Definições em escuro, como o

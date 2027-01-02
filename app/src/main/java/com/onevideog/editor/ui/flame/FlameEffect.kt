@@ -89,13 +89,27 @@ private fun FlameRuntime(
 
     // The ONE shader instance per composition; a compile failure on a
     // vendor driver falls to the static image (never a blank hero).
+    // v0.12.2 (RONDA 5, PONTO 9 — «medir compilação do shader»): the
+    // constructor parses/compiles the AGSL to SkSL on the CPU — timed here;
+    // the GPU program build happens on the first draw, which lands in the
+    // FIRST FRAME time logged below (frame 0 → the first withFrameNanos).
+    var shaderCtorMs by remember { mutableStateOf(-1L) }
     val shader = remember {
-        runCatching { RuntimeShader(FlameShader.AGSL_SOURCE) }.getOrNull()
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        val s = runCatching { RuntimeShader(FlameShader.AGSL_SOURCE) }.getOrNull()
+        shaderCtorMs = android.os.SystemClock.elapsedRealtime() - t0
+        s
     }
     if (shader == null) {
+        DiagnosticsLogger.w(
+            "flame", "FLAME_SHADER", null,
+            "RuntimeShader construction failed — static fallback",
+            meta = listOf("ctorMs" to shaderCtorMs.toString(), "api" to Build.VERSION.SDK_INT.toString()),
+        )
         FlameFallback(modifier = modifier)
         return
     }
+    val composedAtMs = remember { android.os.SystemClock.elapsedRealtime() }
 
     // Animated only while: STARTED (on screen, not backgrounded) AND the
     // animations toggle ON. ON_STOP freezes; ON_START re-reads the toggle.
@@ -149,8 +163,28 @@ private fun FlameRuntime(
         }
     }
 
+    // v0.12.2 (PONTO 9): the FIRST DRAW is the end mark of the shader's
+    // "compile" — composition → layout → draw with the new program.
+    var firstDrawLogged by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            if (!firstDrawLogged) {
+                firstDrawLogged = true
+                DiagnosticsLogger.i(
+                    "flame", "FLAME_SHADER", null,
+                    "runtime shader first draw",
+                    meta = listOf(
+                        "ctorMs" to shaderCtorMs.toString(),
+                        "firstDrawMs" to (android.os.SystemClock.elapsedRealtime() - composedAtMs).toString(),
+                        "api" to Build.VERSION.SDK_INT.toString(),
+                        "cardPx" to "${size.width.toInt()}x${size.height.toInt()}",
+                        "hashesPerFrame" to (com.onevideog.editor.editor.PerfProbe.FLAME_HASHES_PER_PIXEL *
+                            com.onevideog.editor.editor.PerfProbe.flamePixelEvaluations(
+                                size.width.toInt(), size.height.toInt(),
+                            )).toString(),
+                    ),
+                )
+            }
             shader.setFloatUniform("u_res", size.width, size.height)
             shader.setFloatUniform("u_time", time)
             drawRect(androidx.compose.ui.graphics.ShaderBrush(shader))

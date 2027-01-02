@@ -313,6 +313,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     fun importVideo(uri: Uri, displayName: String) {
         val projectId = _ui.value.project?.id ?: return
         val opId = OpRegistry.newOpId("vid")
+        // v0.12.2 (RONDA 5, PONTO 9): the import's duration (IMPORT_PERF).
+        val importT0 = android.os.SystemClock.elapsedRealtime()
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val persisted = importer.persistReadPermission(uri)
@@ -346,6 +348,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                         "clipId" to DiagSanitizer.fingerprint(clip.id),
                         "durationMs" to clip.sourceDurationMs.toString(),
                         "w" to clip.width.toString(), "h" to clip.height.toString(),
+                        "importMs" to (android.os.SystemClock.elapsedRealtime() - importT0).toString(),
                     ),
                 )
             } catch (e: MediaImporter.ImportException) {
@@ -1502,6 +1505,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     fun addAudioClip(uri: Uri, displayName: String) {
         val projectId = _ui.value.project?.id ?: return
         val opId = OpRegistry.newOpId("aud")
+        // v0.12.2 (PONTO 9): the import's duration.
+        val importT0 = android.os.SystemClock.elapsedRealtime()
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 if (!importer.isReadable(uri)) {
@@ -1543,6 +1548,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     MediaImporter.SUBSYSTEM, "AUDIO_IMPORT", opId,
                     "audio import completed (uuid, own row, selected)",
                     meta = listOf(
+                        "importMs" to (android.os.SystemClock.elapsedRealtime() - importT0).toString(),
                         "clipId" to DiagSanitizer.fingerprint(newId),
                         "durationMs" to meta.durationMs.toString(),
                         "persisted" to persisted.toString(),

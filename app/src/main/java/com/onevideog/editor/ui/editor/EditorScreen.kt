@@ -103,6 +103,13 @@ fun EditorScreen(
     val state by viewModel.ui.collectAsState()
     val context = LocalContext.current
     var activeTool by remember { mutableStateOf<Tool?>(null) }
+    // v0.12.2 (RONDA 5, PONTO 9): when the current sheet was requested —
+    // every sheet open goes through [openTool] (SHEET_OPEN measures it).
+    var toolRequestedAt by remember { mutableStateOf(0L) }
+    fun openTool(tool: Tool) {
+        if (activeTool == null) toolRequestedAt = android.os.SystemClock.elapsedRealtime()
+        activeTool = tool
+    }
     // v0.11.0 (cartaz): a categoria aberta na barra de ferramentas
     // (Editar / Media / Áudio / Texto / Efeitos / Ajustar).
     var activeCategory by remember { mutableStateOf<ToolCategory?>(null) }
@@ -310,7 +317,7 @@ fun EditorScreen(
             // keeps its 40% even with the panel expanded.
             TransformQuickPanel(
                 viewModel = viewModel,
-                onOpenEditor = { activeTool = it },
+                onOpenEditor = { openTool(it) },
             )
 
             // Transport bar: play/pause + seek + project time, BELOW the canvas.
@@ -320,7 +327,7 @@ fun EditorScreen(
             TimelineStrip(
                 viewModel = viewModel,
                 onAddAudio = { audioLauncher.launch(arrayOf("audio/*")) },
-                onOpenTool = { activeTool = it },
+                onOpenTool = { openTool(it) },
                 onOpenTransition = { pair -> transitionPair = pair },
             )
 
@@ -330,7 +337,7 @@ fun EditorScreen(
                     importLauncher.launch(arrayOf("video/*"))
                 },
                 onCategory = { activeCategory = it },
-                onTool = { activeTool = it },
+                onTool = { openTool(it) },
             )
         }
 
@@ -399,7 +406,8 @@ fun EditorScreen(
             tool = tool,
             viewModel = viewModel,
             onDismiss = { activeTool = null },
-            onOpenTool = { activeTool = it },
+            onOpenTool = { openTool(it) },
+            requestedAtMs = toolRequestedAt,
         )
     }
 
@@ -411,7 +419,7 @@ fun EditorScreen(
             onDismiss = { activeCategory = null },
             onTool = {
                 activeCategory = null
-                activeTool = it
+                openTool(it)
             },
             onImportVideo = {
                 activeCategory = null

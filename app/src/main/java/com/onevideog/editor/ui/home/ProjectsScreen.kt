@@ -90,6 +90,7 @@ import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.layout.onGloballyPositioned
 
 /**
  * Shell inicial — v0.11.0 (cartaz).
@@ -160,7 +161,13 @@ fun ProjectsScreen(
             // v0.12.1 (RONDA 4, PONTO 4): the shell background FOLLOWS THE THEME —
             // dark vignette under the dark theme (the light paper vignette
             // painted a near-white shell under dark-theme text before).
-            .background(LocalPosterVignette.current),
+            .background(LocalPosterVignette.current)
+            // v0.12.2 (RONDA 5, PONTO 9 — «medir arranque do ecrã Projetos»):
+            // the FIRST layout of the shell is the startup's end mark
+            // (STARTUP_PROJECTS: ms since the process and the activity began).
+            .onGloballyPositioned {
+                com.onevideog.editor.diag.AppStartup.homeFirstFrame(android.os.SystemClock.elapsedRealtime())
+            },
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(

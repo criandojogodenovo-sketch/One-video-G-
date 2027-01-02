@@ -52,13 +52,57 @@ object FlameFallbackRenderer {
      * fbm constants) — this file IS the port, tested by
      * FlameFallbackRendererTest against the GLSL_REFERENCE line by line.
      */
+    /** The ONE static flame of the process (see [render]). */
+    @Volatile
+    private var cached: Bitmap? = null
+
+    /**
+     * Renders the static flame — ONCE per process.
+     *
+     * v0.12.2 (RONDA 5, PONTO 9 — «travagens e chama»): the KDoc always
+     * said "cached in-memory", the code never cached — every composition of
+     * the fallback (app start, every return to Início, API 33+ with the
+     * animations off) re-evaluated 480×960 px on the CPU. MEASURED on this
+     * build's JVM (desktop Xeon, JIT warm): 841 ms per render
+     * (docs/PERF.md) — on a phone several seconds of CPU and 460 800
+     * FloatArray allocations per render, during which the hero card shows
+     * only the warm backdrop. Now the first render is kept and reused.
+     */
     fun render(): Bitmap? {
+        cached?.let { return it }
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        val bmp = renderUncached()
+        cached = bmp
+        com.onevideog.editor.diag.DiagnosticsLogger.i(
+            "flame", "FLAME_FALLBACK", null,
+            "static flame rendered on the CPU",
+            meta = listOf(
+                "ms" to (android.os.SystemClock.elapsedRealtime() - t0).toString(),
+                "px" to (OUTPUT_W * OUTPUT_H).toString(),
+            ),
+        )
+        return bmp
+    }
+
+    /** True when the static flame is already rendered (no work pending). */
+    fun isCached(): Boolean = cached != null
+
+    /** Drops the cached bitmap (tests / low memory). */
+    fun invalidateCache() { cached = null }
+
+    /**
+     * The uncached render (the original evaluation loop). v0.12.2: the
+     * per-pixel RGBA goes into ONE scratch array instead of a new
+     * FloatArray per pixel (460 800 allocations per render → 1).
+     */
+    fun renderUncached(): Bitmap? {
         val w = OUTPUT_W
         val h = OUTPUT_H
         val pixels = IntArray(w * h)
+        val rgba = FloatArray(4)
         for (j in 0 until h) {
             for (i in 0 until w) {
-                val rgba = evaluate(i.toFloat(), (h - 1 - j).toFloat(), w.toFloat(), h.toFloat())
+                evaluateInto(i.toFloat(), (h - 1 - j).toFloat(), w.toFloat(), h.toFloat(), FROZEN_T, rgba)
                 val a = (rgba[3] * 255f).roundToInt().coerceIn(0, 255)
                 val r = (rgba[0] * a).roundToInt().coerceIn(0, 255)
                 val g = (rgba[1] * a).roundToInt().coerceIn(0, 255)
@@ -128,6 +172,13 @@ object FlameFallbackRenderer {
      * GL-side row (bottom-up, like gl_FragCoord.y).
      */
     fun evaluate(x: Float, y: Float, resW: Float, resH: Float, t: Float = FROZEN_T): FloatArray {
+        val out = FloatArray(4)
+        evaluateInto(x, y, resW, resH, t, out)
+        return out
+    }
+
+    /** The same evaluation writing into [out] (RGBA, 0..1) — no allocation. */
+    fun evaluateInto(x: Float, y: Float, resW: Float, resH: Float, t: Float, out: FloatArray) {
         val uvx = x / resW
         val uvy = y / resH
         val yy = (uvy - 0.04f) / 0.92f
@@ -147,20 +198,27 @@ object FlameFallbackRenderer {
         val flame = smoothstep(0f, 0.55f, d) * smoothstep(-0.02f, 0.06f, yy) *
             (1f - smoothstep(0.86f, 1f, yy))
         val heat = ((d * 0.75f + (1f - h) * 0.5f - 0.22f).coerceIn(0f, 1f)) * flame
-        // The 4 colour mixes of the heat gradient.
-        var c0 = mix3(0.35f, 0.02f, 0.0f, 0.95f, 0.23f, 0.07f, smoothstep(0.02f, 0.3f, heat))
-        c0 = mixV3(c0, 1.0f, 0.55f, 0.08f, smoothstep(0.3f, 0.58f, heat))
-        c0 = mixV3(c0, 1.0f, 0.83f, 0.35f, smoothstep(0.58f, 0.82f, heat))
-        c0 = mixV3(c0, 1.0f, 0.97f, 0.86f, smoothstep(0.82f, 1.0f, heat))
+        // The 4 colour mixes of the heat gradient — scalar (v0.12.2, PONTO 9:
+        // no per-pixel arrays; the math is the one mix3/mixV3 below encode).
+        val f1 = smoothstep(0.02f, 0.3f, heat)
+        var cr = 0.35f + (0.95f - 0.35f) * f1
+        var cg = 0.02f + (0.23f - 0.02f) * f1
+        var cb = 0.0f + (0.07f - 0.0f) * f1
+        val f2 = smoothstep(0.3f, 0.58f, heat)
+        cr += (1.0f - cr) * f2; cg += (0.55f - cg) * f2; cb += (0.08f - cb) * f2
+        val f3 = smoothstep(0.58f, 0.82f, heat)
+        cr += (1.0f - cr) * f3; cg += (0.83f - cg) * f3; cb += (0.35f - cb) * f3
+        val f4 = smoothstep(0.82f, 1.0f, heat)
+        cr += (1.0f - cr) * f4; cg += (0.97f - cg) * f4; cb += (0.86f - cb) * f4
         val a = flame
         val fl = 0.85f + 0.15f * noise(t * 7.0f, 0f)
         val glow = kotlin.math.exp(-3.2f * kotlin.math.sqrt(
             ((uvx - 0.5f) * 1.5f) * ((uvx - 0.5f) * 1.5f) + (uvy - 0.28f) * (uvy - 0.28f),
         )) * 0.55f * fl
         val col = FloatArray(3)
-        for (k in 0 until 3) {
-            col[k] = c0[k] * a + flameGlowColor[k] * glow * (1f - a)
-        }
+        col[0] = cr * a + flameGlowColor[0] * glow * (1f - a)
+        col[1] = cg * a + flameGlowColor[1] * glow * (1f - a)
+        col[2] = cb * a + flameGlowColor[2] * glow * (1f - a)
         var al = (a + glow * (1f - a)).coerceIn(0f, 1f)
         // The 14 embers.
         for (i in 0 until 14) {
@@ -182,12 +240,10 @@ object FlameFallbackRenderer {
         }
         val edge = smoothstep(0f, 0.28f, uvx) * smoothstep(1f, 0.72f, uvx) *
             smoothstep(1f, 0.7f, uvy)
-        return floatArrayOf(
-            col[0] * edge,
-            col[1] * edge,
-            col[2] * edge,
-            al * edge,
-        )
+        out[0] = col[0] * edge
+        out[1] = col[1] * edge
+        out[2] = col[2] * edge
+        out[3] = al * edge
     }
 
     private val flameGlowColor = floatArrayOf(0.95f, 0.23f, 0.07f)

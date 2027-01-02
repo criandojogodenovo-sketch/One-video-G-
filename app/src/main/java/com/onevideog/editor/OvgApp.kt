@@ -19,6 +19,8 @@ class OvgApp : Application() {
         super.onCreate()
         DiagnosticsLogger.init(this)
         DiagnosticsInstaller.install()
+        // v0.12.2 (RONDA 5, PONTO 9): the cold-start mark of STARTUP_PROJECTS.
+        com.onevideog.editor.diag.AppStartup.markProcess(android.os.SystemClock.elapsedRealtime())
         // v0.12.2 (RONDA 5, PONTO 8): the font resolver — nothing is loaded
         // here; the bundled/imported fonts are read the first time a text
         // asks for them (lazy, cached).

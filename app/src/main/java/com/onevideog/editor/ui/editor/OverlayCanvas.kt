@@ -759,6 +759,10 @@ internal fun OverlayLayer(
                         var mode = GestureMode.IDLE
                         var base: OverlayTransform? = null
                         var moved = false
+                        // v0.12.2 (RONDA 5, PONTO 9 — «no editor: gizmo»): the
+                        // gesture's duration and move count (GIZMO_PERF).
+                        val gestureStartMs = android.os.SystemClock.elapsedRealtime()
+                        var gestureMoves = 0
                         var gestureTarget: OverlayItem? = null
                         // v0.4.0 incremental rotation state (D4): the handle
                         // angle is accumulated per event via [GizmoMath
@@ -979,6 +983,7 @@ internal fun OverlayLayer(
                                 }
                                 if (next != null) {
                                     moved = true
+                                    gestureMoves++
                                     base = next
                                     currentOnGesture.value(gestureTarget, next)
                                 }
@@ -987,6 +992,17 @@ internal fun OverlayLayer(
                             if (!pressed) break
                         }
 
+                        if (gestureTarget != null && moved) {
+                            DiagnosticsLogger.d(
+                                "preview", "GIZMO_PERF", opId,
+                                "overlay gesture",
+                                meta = listOf(
+                                    "mode" to mode.name,
+                                    "ms" to (android.os.SystemClock.elapsedRealtime() - gestureStartMs).toString(),
+                                    "moves" to gestureMoves.toString(),
+                                ),
+                            )
+                        }
                         val target = gestureTarget
                         when {
                             target != null && mode == GestureMode.DELETE && !moved ->

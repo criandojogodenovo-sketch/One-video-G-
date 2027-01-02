@@ -131,3 +131,90 @@ ORIGINAIS (a qualidade final nunca baixa).
 5. Memória: dumpsys meminfo antes/depois de 10 min de edição.
 6. Background/foreground 20×: chama parada (zero linhas FLAME_PERF em
    background) e project.bak intacto após cada ciclo.
+
+---
+
+## 7. RONDA 5 (PONTO 9) — Travagens e chama: o que foi medido, como o shader corre, o que foi corrigido
+
+> **Sem aparelho nesta sandbox** — os números de telemóvel são **NÃO TESTADO**.
+> O que está PROVADO (JVM): a aritmética pura dos medidores, os contratos de
+> fonte de cada gancho e **uma medição real** do fallback CPU (abaixo).
+
+### 7.1 Como o shader da chama corre
+
+1. `FlameEffect` decide o caminho (`FlameRunPolicy`): **API 33+ E animações
+   ligadas** → chama AO VIVO; tudo o resto (pré-33, animações desligadas,
+   falha de compilação) → **fallback ESTÁTICO** (o mesmo shader avaliado
+   uma vez a t = 1,7 s).
+2. **Chama ao vivo (AGSL)**: `RuntimeShader(FlameShader.AGSL_SOURCE)` — o
+   construtor faz o parse do AGSL e a compilação para SkSL **na CPU** (é o
+   `ctorMs` do evento `FLAME_SHADER`). O Skia só constrói o **programa GPU
+   (SkSL → GLSL → driver)** quando o pincel é desenhado pela primeira vez —
+   esse custo cai no **primeiro frame desenhado** (`firstDrawMs` do mesmo
+   evento). Depois disso cada frame é: `setFloatUniform(u_time)` +
+   `setFloatUniform(u_res)` + um `drawRect` com o `ShaderBrush` — zero
+   alocações, uma recomposição de **desenho** apenas (o `time` só é lido na
+   fase de desenho; o `remember` guarda o shader — não há recompilação por
+   frame nem por recomposição).
+3. **Custo por frame = pixels do cartão × trabalho por pixel**: o shader
+   avalia `fbm` (5 oitavas de `noise`, cada uma 4 `hash`) **três vezes**
+   (w.x, w.y, n) + 14 brasas = **60 `hash` por pixel**. Um cartão herói de
+   360×520 dp a densidade 2,75 ≈ 990×1430 px = 1,4 M de pixels → **~85 M
+   avaliações de `hash` por frame**. O evento `FLAME_SHADER` traz
+   `cardPx` e `hashesPerFrame` do aparelho — é o número a comparar com o
+   `FLAME_PERF` (avg/max do frame).
+4. **Fallback estático (CPU)**: `FlameFallbackRenderer` avalia o mesmo
+   math em 480×960 px **na CPU** (porta 1:1 do shader, `FlameMathTest`).
+
+### 7.2 O que foi MEDIDO aqui (JVM desta sandbox, Xeon, JIT quente)
+
+| Medição | Antes | Depois |
+|---|---|---|
+| Render completo do fallback (480×960 px) | **841 ms** | **480 ms** (−43%) |
+| Alocações por render | ~460 800 `FloatArray` (evaluate) + 1,8 M (mixes de cor) | **1** array de 4 floats |
+| Renderizações por sessão | **1 por cada composição do fallback** (arranque + cada regresso ao Início + API 33 com animações OFF) | **1 por processo** (cache) |
+
+Num telemóvel de gama média (ARM, ART) o custo por thread é tipicamente 2–4×
+o deste Xeon: **~1–3 s de CPU** por render, durante os quais o cartão herói
+mostra só o fundo quente — e, antes da cache, **a cada regresso ao Início**.
+O ganho de GC (milhões de pequenas alocações fora da UI thread) também
+reduz pausas de GC sentidas na UI thread.
+
+### 7.3 Causa PROVADA e corrigida
+
+O KDoc do `FlameFallbackRenderer` dizia «cached in-memory» e o código **não
+tinha cache** (grep: nenhuma) — `render()` era chamado em cada
+`LaunchedEffect(Unit)` do `FlameFallback`. **Fix**: cache do bitmap (um por
+processo, `invalidateCache()` para testos), `evaluateInto` sem alocação por
+pixel, gradiente de calor em escalares (mesmo math — `FlameMathTest` continua
+verde e `evaluate == evaluateInto` está fixado em `PerfProbeTest`).
+
+Nenhuma outra causa foi «corrigida» sem medição em aparelho (regra do
+proprietário: **só causas provadas**).
+
+### 7.4 Ganchos de medição (todos no relatório de diagnóstico)
+
+| Evento | Onde | Campos |
+|---|---|---|
+| `STARTUP_PROJECTS` | `AppStartup` — primeira layout do Início | `sinceProcessMs`, `sinceActivityMs`, `band` (FAST < 1,5 s · ACCEPTABLE < 2,5 s · SLOW < 5 s · VERY_SLOW) |
+| `FLAME_SHADER` | `FlameEffect` | `ctorMs` (AGSL→SkSL na CPU), `firstDrawMs` (composição → primeiro desenho, inclui o programa GPU), `cardPx`, `hashesPerFrame`, `api` |
+| `FLAME_FALLBACK` | `FlameFallbackRenderer` | `ms` do render CPU, `px` |
+| `FLAME_PERF` | `FlameEffect` (1×/s) | frames, avg, max (já existia) |
+| `FRAME_SLOW` | `FramePacingMonitor` (Choreographer, janela de 3 s) | `screen` (home/editor/export/settings), `anim` (chama ON/OFF), frames, avg, **slow ≥ 20 ms**, **frozen ≥ 32 ms**, max |
+| `SCRUB_PERF` | TimelineStrip (pan) | `ms`, `events`, `zoom`, `how` (end/cancel) |
+| `GIZMO_PERF` | OverlayCanvas (gesto) | `mode`, `ms`, `moves` |
+| `SHEET_OPEN` | ToolSheet | `tool`, `sinceRequestMs`, `sinceComposeMs` |
+| `importMs` | `VIDEO_IMPORT` / `AUDIO_IMPORT` concluídos | duração do import |
+
+### 7.5 Checklist de medição no telemóvel (NÃO TESTADO aqui)
+
+1. Arranque a frio (processo morto) → Início: ler `STARTUP_PROJECTS`
+   (`sinceProcessMs`) — alvo < 1,5 s; repetir 3× (a 1.ª inclui o fallback).
+2. API 33+: `FLAME_SHADER` → `ctorMs` e `firstDrawMs`; `FLAME_PERF` durante
+   10 s de chama animada; depois **Definições → Animações OFF** e repetir —
+   comparar `FRAME_SLOW` com `anim=true` vs `anim=false`.
+3. Pré-33 (ou animações OFF): `FLAME_FALLBACK` → `ms` do render; navegar
+   Início → Definições → voltar: **não pode** haver 2.º `FLAME_FALLBACK`.
+4. Editor: arrastar a timeline 3× (`SCRUB_PERF`), arrastar uma pega
+   (`GIZMO_PERF`), abrir 3 folhas (`SHEET_OPEN`), importar um vídeo e um
+   áudio (`importMs`); durante cada gesto ler `FRAME_SLOW` (`screen=editor`).
