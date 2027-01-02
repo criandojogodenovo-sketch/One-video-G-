@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -209,6 +210,13 @@ fun TimelineStrip(
         val trackHeads = remember(state.project?.overlays, state.project?.audioClips) {
             timelineTrackHeads(state.project)
         }
+        // v0.12.2 (RONDA 5, PONTO 1 — «VÍDEO ENCURTADO»): the REAL content
+        // width (pure — TimelineViewMath.contentWidthPx). The ruler, the
+        // video track and EVERY audio/overlay lane measure exactly this, so
+        // they can never be clamped to the viewport again.
+        val contentWidthDp = with(density) {
+            TimelineViewMath.contentWidthPx(spanMs, scale).toDp()
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -224,6 +232,10 @@ fun TimelineStrip(
                     .weight(1f)
                     .fillMaxHeight()
                     .onGloballyPositioned { viewportPx = it.size.width.toFloat() }
+                    // v0.12.2 (PONTO 1): the viewport CLIPS — the content is
+                    // wider than the phone (real width, see below) and only
+                    // the part under the viewport is drawn or touchable.
+                    .clipToBounds()
                     // v0.12.1 (RONDA 4, PONTO 1): the timeline PAN — the
                     // missing caller of the scrub protocol. A drag anywhere
                     // over the timeline BODY (ruler, clip bodies, empty
@@ -281,6 +293,22 @@ fun TimelineStrip(
             ) {
                 Column(
                     modifier = Modifier
+                        // v0.12.2 (RONDA 5, PONTO 1 — «o conteúdo fica limitado
+                        // à largura do viewport»): the content measures its
+                        // REAL width. Before: this Column was measured with the
+                        // viewport's maximum width, and `Modifier.width(w)`
+                        // HONOURS the incoming constraints — the ruler
+                        // (`.width(spanDp)`), the video track and the lanes
+                        // were all silently clamped to the phone's width, so a
+                        // 5-minute project (or any project at a high zoom)
+                        // rendered as a viewport-wide stub: the video looked
+                        // SHORTENED and nothing slid under the playhead.
+                        // `unbounded = true` measures the content with NO
+                        // maximum width (the children get their true size);
+                        // the viewport Box above clips, and the offset below
+                        // pans the whole real width under the fixed-centre
+                        // playhead ([TimelineViewMath.contentPanPx]).
+                        .wrapContentWidth(unbounded = true, align = Alignment.Start)
                         .verticalScroll(vScroll)
                         .offset {
                             IntOffset(contentPanPx().roundToInt(), 0)
@@ -319,11 +347,9 @@ fun TimelineStrip(
                         // clips' natural height) — the VID header's 64dp is
                         // now 1:1 with the body row, always.
                         .height(TRACK_VIDEO_ROW_DP.dp)
-                        .width(
-                            with(density) {
-                                scale.timeToPx(spanMs + 4_000L).toDp()
-                            },
-                        ),
+                        // v0.12.2 (PONTO 1): the REAL content width (was the
+                        // same time span, but clamped by the viewport's max).
+                        .width(contentWidthDp),
                 ) {
                     project.clips.forEachIndexed { index, clip ->
                         // The block's absolute timeline x — exactly where the
@@ -410,7 +436,11 @@ fun TimelineStrip(
                 val audioLaneCount = if (TRACK_AUDIO in hidden) 0
                 else (audioAssignments.maxOfOrNull { it.lane } ?: -1) + 1
                 for (lane in 0 until audioLaneCount) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
+                    // v0.12.2 (PONTO 1): the lane spans the REAL content
+                    // width (was `fillMaxWidth()` — a no-op once the content
+                    // is measured unbounded, which would have left the lane
+                    // as wide as its widest BAR instead of the ruler).
+                    Box(modifier = Modifier.width(contentWidthDp)) {
                         audioAssignments
                             .filter { it.lane == lane }
                             .forEach { assignment ->
@@ -421,6 +451,9 @@ fun TimelineStrip(
                                     viewModel = viewModel,
                                     onOpenTool = onOpenTool,
                                     videoEndMs = videoEndMs,
+                                    // v0.12.2 (PONTO 1): the row measures the
+                                    // real content width.
+                                    contentWidthDp = contentWidthDp,
                                 )
                             }
                     }
@@ -449,6 +482,7 @@ fun TimelineStrip(
                     onOpenTool = onOpenTool,
                     textOnly = true,
                     dimmed = TRACK_TEXT in hidden,
+                    contentWidthDp = contentWidthDp,
                 )
                 OverlayTrackLanes(
                     scale = scale,
@@ -456,6 +490,7 @@ fun TimelineStrip(
                     onOpenTool = onOpenTool,
                     textOnly = false,
                     dimmed = TRACK_IMAGE in hidden,
+                    contentWidthDp = contentWidthDp,
                 )
                 }
                 // The FIXED-CENTRE playhead — drawn ONCE at the BODY's centre
@@ -616,7 +651,11 @@ private fun ScrubRuler(
 ) {
     val density = LocalDensity.current
     // Ruler covers the widest element plus 4 s of trailing space.
-    val widthDp = with(density) { scale.timeToPx(spanMs + 4_000L).toDp() }
+    // v0.12.2 (PONTO 1): the SAME real width as every track (pure helper)
+    // — never clamped, because the content Column measures unbounded.
+    val widthDp = with(density) {
+        TimelineViewMath.contentWidthPx(spanMs, scale).toDp()
+    }
     Box(
         modifier = Modifier
             .width(widthDp)

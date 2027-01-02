@@ -87,6 +87,13 @@ internal fun AudioTrackRow(
     viewModel: EditorViewModel,
     onOpenTool: (Tool) -> Unit,
     videoEndMs: Long,
+    /**
+     * v0.12.2 (RONDA 5, PONTO 1): the row measures the timeline's REAL
+     * content width (TimelineViewMath.contentWidthPx) — the same width as
+     * the ruler, never the viewport's. `Dp.Unspecified` (legacy callers)
+     * keeps the old fill-max-width behaviour.
+     */
+    contentWidthDp: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified,
 ) {
     val view = LocalView.current
     var liveStart by remember(audioClip.id, audioClip.startMs) { mutableStateOf<Long?>(null) }
@@ -111,7 +118,17 @@ internal fun AudioTrackRow(
 
     Box(
         modifier = Modifier
-            .fillMaxWidth()
+            // v0.12.2 (PONTO 1): the real content width when given (the
+            // strip always gives it) — a bar placed far along the timeline
+            // stays inside its ROW, so it is drawn and touched where the
+            // ruler marks it.
+            .then(
+                if (contentWidthDp != androidx.compose.ui.unit.Dp.Unspecified) {
+                    Modifier.width(contentWidthDp)
+                } else {
+                    Modifier.fillMaxWidth()
+                },
+            )
             // v0.12.1 (PONTO 3): the shared row height — the SOM header's
             // per-lane height (TRACK_AUDIO_ROW_DP) is 1:1 with this row.
             .height(TRACK_AUDIO_ROW_DP.dp),
@@ -365,6 +382,12 @@ internal fun OverlayTrackLanes(
     textOnly: Boolean = true,
     /** PR#34 (ponto 5): true when the track is hidden — lanes stay DRAWN, dimmed. */
     dimmed: Boolean = false,
+    /**
+     * v0.12.2 (RONDA 5, PONTO 1): the lane spans the timeline's REAL content
+     * width (same as the ruler). `Dp.Unspecified` keeps the legacy
+     * fill-max-width behaviour.
+     */
+    contentWidthDp: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified,
 ) {
     val state by viewModel.ui.collectAsState()
     val project = state.project ?: return
@@ -378,7 +401,14 @@ internal fun OverlayTrackLanes(
     for (lane in 0 until visibleLanes) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                // v0.12.2 (PONTO 1): real content width (see AudioTrackRow).
+                .then(
+                    if (contentWidthDp != androidx.compose.ui.unit.Dp.Unspecified) {
+                        Modifier.width(contentWidthDp)
+                    } else {
+                        Modifier.fillMaxWidth()
+                    },
+                )
                 .height(TRACK_OVERLAY_ROW_DP.dp),
         ) {
             assignments
