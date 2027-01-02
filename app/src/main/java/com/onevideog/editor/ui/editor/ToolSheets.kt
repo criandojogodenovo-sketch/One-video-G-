@@ -70,9 +70,10 @@ fun ToolSheet(
         ?: TimelineLogic.clipIndexAt(project.clips, state.playheadMs)
     val clip = project.clips.getOrNull(clipIndex)
 
-    ModalBottomSheet(
+    // v0.12.2 (RONDA 5, PONTO 6 — glass): a folha comum translúcida (gradiente
+    // suave, borda clara fina, linha laranja no topo) — nunca desfoque.
+    com.onevideog.editor.ui.theme.FlameSheet(
         onDismissRequest = onDismiss,
-        shape = androidx.compose.ui.graphics.RectangleShape,
     ) {
         Column(
             modifier = Modifier

@@ -72,6 +72,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
+import com.onevideog.editor.ui.theme.flameGlass
 
 /**
  * Multi-track timeline: scrub ruler, video track (proportional thumbnails),
@@ -128,8 +129,9 @@ fun TimelineStrip(
         modifier = Modifier
             .fillMaxWidth()
             // v0.11.0 (cartaz): timeline com contorno 1dp (linha clara).
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            // v0.12.2 (RONDA 5, PONTO 6 — glass): painel translúcido com
+            // gradiente suave e borda clara fina — sem desfoque.
+            .flameGlass(accentEdge = false)
             .padding(vertical = 4.dp),
     ) {
         Row(

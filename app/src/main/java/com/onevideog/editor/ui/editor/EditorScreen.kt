@@ -77,6 +77,7 @@ import com.onevideog.editor.ui.theme.PosterButton
 import com.onevideog.editor.ui.theme.LocalPosterVignette
 import com.onevideog.editor.ui.theme.PosterSecondaryButton
 import com.onevideog.editor.ui.theme.clickableNoRipple
+import com.onevideog.editor.ui.theme.flameGlass
 import com.onevideog.editor.editor.EditorViewModel
 import com.onevideog.editor.editor.PlaybackErrorPolicy
 import com.onevideog.editor.ui.home.formatDuration
@@ -701,13 +702,9 @@ private fun CategoryTile(
     val interaction = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant,
-                androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-            )
+            // v0.12.2 (RONDA 5, PONTO 6 — glass): botão translúcido com
+            // gradiente suave, borda clara fina e linha laranja no topo.
+            .flameGlass()
             .clickableNoRipple(interaction, onClick)
             .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -743,9 +740,10 @@ private fun CategorySheet(
     onTool: (Tool) -> Unit,
     onImportVideo: () -> Unit,
 ) {
-    ModalBottomSheet(
+    // v0.12.2 (RONDA 5, PONTO 6 — glass): a folha comum translúcida (gradiente
+    // suave, borda clara fina, linha laranja no topo) — nunca desfoque.
+    com.onevideog.editor.ui.theme.FlameSheet(
         onDismissRequest = onDismiss,
-        shape = androidx.compose.ui.graphics.RectangleShape,
     ) {
         Column(
             modifier = Modifier

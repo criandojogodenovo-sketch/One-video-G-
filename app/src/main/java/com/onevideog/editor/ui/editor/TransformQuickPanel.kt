@@ -38,6 +38,7 @@ import com.onevideog.editor.R
 import com.onevideog.editor.data.OverlayKind
 import com.onevideog.editor.editor.EditorViewModel
 import kotlin.math.roundToInt
+import com.onevideog.editor.ui.theme.flameGlass
 
 /**
  * The contextual transform panel (v0.4.0, Etapa E1/E4): appears inline in the
@@ -87,7 +88,8 @@ internal fun TransformQuickPanel(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
+            // v0.12.2 (RONDA 5, PONTO 6 — glass): painel translúcido.
+            .flameGlass()
             .padding(horizontal = 10.dp, vertical = 2.dp),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
