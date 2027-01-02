@@ -14,8 +14,9 @@ android {
         minSdk = 24
         targetSdk = 34
         // v0.12.1 (RONDA 4): new versionCode for every APK build.
-        versionCode = 36
-        versionName = "0.12.1"
+        // v0.12.2 (RONDA 5): versionCode 37.
+        versionCode = 37
+        versionName = "0.12.2"
 
         // Keep only the locales the app ships so resource resolution is deterministic.
         resourceConfigurations += listOf("en", "pt")
