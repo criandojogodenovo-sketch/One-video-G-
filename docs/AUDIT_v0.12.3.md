@@ -154,9 +154,14 @@ contraste ≥ 4,5:1 nos fundos escuros e claros; a cor antiga dava < 1,5:1.
 
 ## APK
 
-Build local sem assinar: 16 259 771 B (v0.12.2) → 16 295 035 B (v0.12.3) =
-**+35 264 B**. O APK assinado do CI só existe quando o CI corre — ver o estado
-do CI na entrega desta ronda.
+- Builds LOCAIS sem assinar: 16 259 771 B (v0.12.2) → 16 295 035 B (v0.12.3) =
+  +35 264 B.
+- APKs **ASSINADOS do CI** (o mesmo certificado): 16 284 947 B (v0.12.2) →
+  16 303 227 B (v0.12.3) = **+18 280 B (+0,1%)**.
+
+CI: `Android Release APK` **verde** no HEAD da branch (testes, APK assinado,
+verificação da assinatura); o APK tem versionCode 38 / versionName 0.12.3
+(confirmado com o `aapt`).
 
 ## Checklist do telemóvel (v0.12.3)
 
