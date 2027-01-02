@@ -274,9 +274,13 @@ fun EditorScreen(
         val stageContent: @Composable () -> Unit = {
             // v0.5.1: the preview stage (black background + overlay layer +
             // audio preview) exists for EVERY project — empty ones included.
-            // v0.12.1 (RONDA 4, PONTO 9 — «seleccionar não pode encolher o
-            // preview»): the stage is a Box the panel OVERLAYS at its bottom
-            // edge — selecting a layer NEVER re-measures/shrinks the preview.
+            // v0.12.2 (RONDA 5, PONTO 3 — «painel da camada fora do
+            // preview»): the stage box holds ONLY the preview. The layer
+            // panel used to OVERLAY its bottom edge (v0.12.1, so a
+            // selection could not shrink the preview); it now lives in the
+            // chrome BELOW the stage (see chromeBelow) — the preview is
+            // never covered, and the chrome cap (EditorLayout) keeps the
+            // stage at 40% of the window no matter what the chrome holds.
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             PreviewStage(viewModel = viewModel)
             if (project.clips.isEmpty() && project.overlays.isEmpty() && project.audioClips.isEmpty()) {
@@ -295,20 +299,18 @@ fun EditorScreen(
                     )
                 }
             }
-            // The contextual transform panel OVERLAYS the stage (bottom
-            // edge) — compact (one collapsed row) and never shrinking the
-            // preview; it disappears with the selection.
-            TransformQuickPanel(
-                viewModel = viewModel,
-                onOpenEditor = { activeTool = it },
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
             }
         }
         val chromeBelow: @Composable () -> Unit = {
-            // v0.12.1 (PONTO 9): the transform panel moved INTO the stage box
-            // (as a bottom overlay) — see stageContent above; selecting a
-            // layer can never shrink the preview by growing the chrome below.
+            // v0.12.2 (PONTO 3): the contextual layer panel — OUTSIDE the
+            // preview, between the stage and the transport bar. It only
+            // appears with a selection; the chrome column below is capped
+            // (EditorLayout.chromeMaxHeightDp) and scrolls, so the stage
+            // keeps its 40% even with the panel expanded.
+            TransformQuickPanel(
+                viewModel = viewModel,
+                onOpenEditor = { activeTool = it },
+            )
 
             // Transport bar: play/pause + seek + project time, BELOW the canvas.
             // The preview area stays free for selecting/manipulating overlays.
@@ -321,6 +323,7 @@ fun EditorScreen(
                 onOpenTransition = { pair -> transitionPair = pair },
             )
 
+            // v0.12.2 (PONTO 3): ONE scrollable line instead of the 3×2 grid.
             CategoryBarRow(
                 onImport = {
                     importLauncher.launch(arrayOf("video/*"))
@@ -370,10 +373,18 @@ fun EditorScreen(
             // exceeds the cap it scrolls internally — the same pattern the
             // compact branch already ships. Normal portrait (chrome ~ 420 dp
             // < cap ~ 590 dp) is layout-identical to v0.5.4.
+            // v0.12.2 (RONDA 5, PONTO 3 — «preview grande, pelo menos 40% da
+            // altura em retrato»): the cap is now the 40% rule itself
+            // ([EditorLayout.chromeMaxHeightDp] — window × 60% minus the top
+            // bar), was `window − 212 dp` (a 140 dp floor). With the compact
+            // chrome of this round (one-line tools, compact timeline, the
+            // layer panel inside the cap) the stage keeps ≥ 40% of the
+            // window on every portrait phone — proven by EditorLayoutTest.
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = windowMaxHeight - 212.dp)
+                    .heightIn(max = com.onevideog.editor.editor.EditorLayout
+                        .chromeMaxHeightDp(windowMaxHeight.value).dp)
                     .verticalScroll(rememberScrollState()),
             ) {
                 chromeBelow()
@@ -648,36 +659,34 @@ internal val TOOLS_BY_CATEGORY: Map<ToolCategory, List<Tool>> = mapOf(
  * Ajustar). Botões quadrados 12dp, contorno #3A3533, label mono por baixo
  * do ícone. Tocar abre a folha da categoria (as funções reais mantêm-se —
  * a mapa TOOLS_BY_CATEGORY não muda).
+ *
+ * v0.12.2 (RONDA 5, PONTO 3 — «ferramentas numa linha com scroll»): UMA
+ * fila com scroll horizontal em vez da grelha 3×2 — a segunda fila custava
+ * ~70 dp de altura ao preview. Cada categoria mantém o seu botão
+ * ([CategoryTile], largura fixa [TOOL_TILE_DP]); a ordem é a canónica
+ * ([TOOL_CATEGORIES]); nenhuma ferramenta desaparece (ToolBarCoverageTest).
  */
+internal val TOOL_TILE_DP = 104f
+
 @Composable
 private fun CategoryBarRow(
     onImport: () -> Unit,
     onCategory: (ToolCategory) -> Unit,
     onTool: (Tool) -> Unit,
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
             .padding(vertical = 6.dp, horizontal = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        TOOL_CATEGORIES.chunked(3).forEach { rowCategories ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                rowCategories.forEach { category ->
-                    CategoryTile(
-                        category = category,
-                        modifier = Modifier.weight(1f),
-                        onClick = { onCategory(category) },
-                    )
-                }
-                // Completa a fila com espaço (a grelha fica alinhada).
-                repeat(3 - rowCategories.size) {
-                    Spacer(Modifier.weight(1f))
-                }
-            }
+        TOOL_CATEGORIES.forEach { category ->
+            CategoryTile(
+                category = category,
+                modifier = Modifier.width(TOOL_TILE_DP.dp),
+                onClick = { onCategory(category) },
+            )
         }
     }
 }

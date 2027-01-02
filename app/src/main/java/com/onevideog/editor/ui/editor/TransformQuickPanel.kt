@@ -56,6 +56,12 @@ import kotlin.math.roundToInt
  *    preview»): the panel OVERLAYS the stage's bottom edge (passed in via
  *    its modifier) instead of stacking BELOW it — a selection appearing
  *    can never re-measure/shrink the preview box.
+ *  - v0.12.2 (RONDA 5, PONTO 3 — «painel da camada fora do preview»): the
+ *    panel is BACK below the stage — in the capped, scrollable chrome
+ *    column (EditorScreen.chromeBelow), between the preview and the
+ *    transport bar — so it never COVERS the preview, while the chrome cap
+ *    ([com.onevideog.editor.editor.EditorLayout.chromeMaxHeightDp]) keeps
+ *    the stage at 40% of the window with or without the panel.
  *  - A locked layer shows WHY nothing can be edited instead of dead sliders
  *    (matching the sheet behaviour and the canvas bounds-only chrome).
  *  - Lives BELOW the preview and ABOVE the transport bar: it never intercepts

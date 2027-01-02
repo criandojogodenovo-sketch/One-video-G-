@@ -217,10 +217,17 @@ fun TimelineStrip(
         val contentWidthDp = with(density) {
             TimelineViewMath.contentWidthPx(spanMs, scale).toDp()
         }
+        // v0.12.2 (RONDA 5, PONTO 3 — «timeline compacta»): the body is as
+        // tall as the rows the project HAS (ruler + its tracks), capped at
+        // EditorLayout.TIMELINE_COMPACT_MAX_DP (170 dp) — it scrolls inside
+        // beyond the cap. Was a fixed 220 dp: a video-only project gives
+        // 130 dp back to the preview. Pure — EditorLayoutTest.
+        val timelineHeightDp = com.onevideog.editor.editor.EditorLayout
+            .timelineHeightDp(trackHeads.map { it.second })
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(220.dp)
+                .height(timelineHeightDp.dp)
                 .onGloballyPositioned { viewportPx = it.size.width.toFloat() },
         ) {
             TimelineTrackHeads(
