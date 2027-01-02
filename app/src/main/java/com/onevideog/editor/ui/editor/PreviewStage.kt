@@ -1252,175 +1252,190 @@ fun PreviewStage(viewModel: EditorViewModel) {
                 },
                 modifier = Modifier.fillMaxSize(),
             )
-
-            var gestureState by remember {
-                mutableStateOf<Pair<String, OverlayTransform>?>(null)
-            }
-            // v0.2.5: one bounded evidence event whenever ANY of the three
-            // dimension sources changes (deduped by the tracker — layout
-            // passes fire far more often than the geometry actually moves).
-            LaunchedEffect(effectiveVideoSize, surfaceSize, containerW, containerH, fitted.width, fitted.height, contentAspect) {
-                if (geometryTracker.shouldLog(
-                        ViewportGeometryTracker.Geometry(
-                            videoW = effectiveVideoSize.width,
-                            videoH = effectiveVideoSize.height,
-                            surfaceW = surfaceSize.first,
-                            surfaceH = surfaceSize.second,
-                            viewportW = fitted.width.toInt(),
-                            viewportH = fitted.height.toInt(),
-                            contentAspect = contentAspect,
-                        ),
-                    )
-                ) {
-                    // v0.5.7 (ponto 5): videoSource names the geometry origin —
-                    // "decoder" (onVideoSizeChanged fired) or "clip" (the
-                    // clip's persisted probe dims) — so the next device report
-                    // can never misread video=none as a lost video track.
-                    val videoSource =
-                        if (videoSize.width > 0 && videoSize.height > 0) "decoder"
-                        else if (clipVideoSize.width > 0) "clip" else "none"
-                    DiagnosticsLogger.i(
-                        "preview", "VIEWPORT_GEOMETRY", previewOpId,
-                        "video vs surface vs viewport dimensions",
-                        meta = listOf(
-                            "videoW" to effectiveVideoSize.width.toString(),
-                            "videoH" to effectiveVideoSize.height.toString(),
-                            "videoSource" to videoSource,
-                            // v0.5.5 (docs/AUDIT_v0.5.4_report_followup.md §5):
-                            // the 2026-10-21 report had videoW=0 in EVERY
-                            // geometry event, even for projects with clips,
-                            // and no PREVIEW_RENDER with w>0 — the decoder
-                            // never reported a size. playerState at log time
-                            // distinguishes "player not prepared yet" from
-                            // "prepared but the size callback never fired".
-                            "playerState" to playbackStateName(player.playbackState),
-                            "surfaceW" to surfaceSize.first.toString(),
-                            "surfaceH" to surfaceSize.second.toString(),
-                            "viewportW" to fitted.width.toInt().toString(),
-                            "viewportH" to fitted.height.toInt().toString(),
-                            "contentAspect" to contentAspect.toString(),
-                            "containerW" to containerW.toInt().toString(),
-                            "containerH" to containerH.toInt().toString(),
-                        ),
-                    )
-                }
-            }
-
-            // v0.5.0 (G4): ONE expansion for the preview render list — text
-            // overlays with an entrance animation render as word/letter
-            // segments; everything else passes through unchanged. The build
-            // is memoised per project revision (overlay edits never touch
-            // the decoder — effectiveSignature excludes overlays, v0.3.1).
-            // PR#34 (ponto 5): the EYE now also hides the layer from the
-            // PREVIEW — the hidden TEXT/IMAGE tracks' overlays (and their
-            // segments) are filtered OUT of the render list. The EXPORT
-            // keeps the FULL list (the layer is in the project — unchanged
-            // without warning; the export screen warns, see below).
-            val hiddenTracks = state.hiddenTracks
-            val expanded = remember(project, hiddenTracks) {
-                val full = com.onevideog.editor.editor.ExpandedOverlays.build(project)
-                val hideText = com.onevideog.editor.ui.editor.TRACK_TEXT in hiddenTracks
-                val hideImage = com.onevideog.editor.ui.editor.TRACK_IMAGE in hiddenTracks
-                if (!hideText && !hideImage) {
-                    full
-                } else {
-                    // Render list: hidden kinds drop (segments with them).
-                    val overlays = full.overlays.filter { ov ->
-                        when (ov.kind) {
-                            com.onevideog.editor.data.OverlayKind.TEXT -> !hideText
-                            com.onevideog.editor.data.OverlayKind.IMAGE -> !hideImage
-                        }
-                    }
-                    // Segment plans/parent links of hidden parents drop too.
-                    val keptParents = project.overlays.filter { ov ->
-                        when (ov.kind) {
-                            com.onevideog.editor.data.OverlayKind.TEXT -> !hideText
-                            com.onevideog.editor.data.OverlayKind.IMAGE -> !hideImage
-                        }
-                    }.map { it.id }.toSet()
-                    val plans = full.segmentPlans.filterKeys { segId ->
-                        val parentId = com.onevideog.editor.editor.ExpandedOverlays
-                            .parentIdOf(segId) ?: segId
-                        parentId in keptParents
-                    }
-                    val parentOf = full.parentOfSegment.filterValues { it in keptParents }
-                    full.copy(overlays = overlays, segmentPlans = plans, parentOfSegment = parentOf)
-                }
-            }
-
-            OverlayLayer(
-                overlays = expanded.overlays,
-                playheadMs = { state.playheadMs },
-                contentAspect = { contentAspect },
-                contentWidthPx = { fitted.width },
-                contentHeightPx = { fitted.height },
-                selectedOverlayId = { state.selectedOverlayId },
-                gestureOverride = { gestureState },
-                parents = { project.overlays },
-                // v0.5.9: the SAME layout function as the export composite —
-                // segments are placed per frame through
-                // AnimatedTextLayout.segmentPlacement (project-frame reference).
-                segmentPlans = { expanded.segmentPlans },
-                // v0.9.0 (L2): the project camera — the SAME pure CameraMath
-                // the export consumes (overlays ride the video plane per depth).
-                camera = { project.camera },
-                // v0.5.9 (PONTO C): overlays are not drawn while the video is
-                // video=none/BUFFERING/IDLE (see the gate above).
-                drawOverlays = { overlaysDrawn },
-                opId = previewOpId,
-                onTap = { overlay ->
-                    // Clear any stale gesture override (a tap ends the
-                    // gesture without committing a transform). The overlay
-                    // here is already the gesture/selection TARGET (the
-                    // parent for animated text segments).
-                    gestureState = null
-                    if (overlay == null) {
-                        // v0.5.1: unified exclusive selection (tap on empty
-                        // stage clears every kind).
-                        viewModel.clearSelection()
-                    } else {
-                        viewModel.selectTimelineClip(
-                            if (overlay.isText) {
-                                com.onevideog.editor.editor.ClipKind.TEXT
-                            } else {
-                                com.onevideog.editor.editor.ClipKind.IMAGE
-                            },
-                            overlay.id,
-                        )
-                    }
-                },
-                onGesture = { overlay, transform ->
-                    gestureState = overlay.id to transform
-                },
-                onGestureEnd = { overlay, transform ->
-                    gestureState = null
-                    DiagnosticsLogger.d(
-                        "timeline", "OVERLAY_TRANSFORM", previewOpId,
-                        "overlay transform committed",
-                        meta = listOf(
-                            "ovId" to DiagSanitizer.fingerprint(overlay.id),
-                            "x" to transform.x.toString(),
-                            "y" to transform.y.toString(),
-                            "scale" to transform.scale.toString(),
-                            "rotDeg" to transform.rotationDeg.toString(),
-                            "opacity" to transform.opacity.toString(),
-                        ),
-                    )
-                    // v0.5.0 (F1): auto-key commit — with keyframes the
-                    // gesture lands on the keyframe at the playhead (or
-                    // creates one); without, it writes the base transform
-                    // exactly as v0.4.0. ONE undo step per gesture.
-                    viewModel.applyTransformEdit(overlay.id) {
-                        transform.withClampedValues()
-                    }
-                },
-                onDelete = { overlay ->
-                    // v0.5.1: unified selection — deleting deselects every kind.
-                    viewModel.clearSelection()
-                    viewModel.removeOverlay(overlay.id)
-                },
-            )
         }
+        // v0.12.2 (RONDA 5, PONTO 2 — «nada sobre a barra superior»; «desenho
+        // e toque iguais»): the fitted video rect's top-left corner inside the
+        // STAGE (BoxWithConstraints, contentAlignment = Center). The overlay
+        // layer is now the stage-sized sibling below: its gesture surface and
+        // its chrome canvas are the whole stage, CLIPPED to it — a handle of a
+        // layer near the top edge is drawn (and touched) in the letterbox,
+        // never over the top bar. The overlay CONTENT keeps the fitted rect
+        // (clipped to it — the export parity contract is unchanged).
+        val contentOrigin = androidx.compose.ui.geometry.Offset(
+            (containerW - fitted.width) / 2f,
+            (containerH - fitted.height) / 2f,
+        )
+
+        var gestureState by remember {
+            mutableStateOf<Pair<String, OverlayTransform>?>(null)
+        }
+        // v0.2.5: one bounded evidence event whenever ANY of the three
+        // dimension sources changes (deduped by the tracker — layout
+        // passes fire far more often than the geometry actually moves).
+        LaunchedEffect(effectiveVideoSize, surfaceSize, containerW, containerH, fitted.width, fitted.height, contentAspect) {
+            if (geometryTracker.shouldLog(
+                    ViewportGeometryTracker.Geometry(
+                        videoW = effectiveVideoSize.width,
+                        videoH = effectiveVideoSize.height,
+                        surfaceW = surfaceSize.first,
+                        surfaceH = surfaceSize.second,
+                        viewportW = fitted.width.toInt(),
+                        viewportH = fitted.height.toInt(),
+                        contentAspect = contentAspect,
+                    ),
+                )
+            ) {
+                // v0.5.7 (ponto 5): videoSource names the geometry origin —
+                // "decoder" (onVideoSizeChanged fired) or "clip" (the
+                // clip's persisted probe dims) — so the next device report
+                // can never misread video=none as a lost video track.
+                val videoSource =
+                    if (videoSize.width > 0 && videoSize.height > 0) "decoder"
+                    else if (clipVideoSize.width > 0) "clip" else "none"
+                DiagnosticsLogger.i(
+                    "preview", "VIEWPORT_GEOMETRY", previewOpId,
+                    "video vs surface vs viewport dimensions",
+                    meta = listOf(
+                        "videoW" to effectiveVideoSize.width.toString(),
+                        "videoH" to effectiveVideoSize.height.toString(),
+                        "videoSource" to videoSource,
+                        // v0.5.5 (docs/AUDIT_v0.5.4_report_followup.md §5):
+                        // the 2026-10-21 report had videoW=0 in EVERY
+                        // geometry event, even for projects with clips,
+                        // and no PREVIEW_RENDER with w>0 — the decoder
+                        // never reported a size. playerState at log time
+                        // distinguishes "player not prepared yet" from
+                        // "prepared but the size callback never fired".
+                        "playerState" to playbackStateName(player.playbackState),
+                        "surfaceW" to surfaceSize.first.toString(),
+                        "surfaceH" to surfaceSize.second.toString(),
+                        "viewportW" to fitted.width.toInt().toString(),
+                        "viewportH" to fitted.height.toInt().toString(),
+                        "contentAspect" to contentAspect.toString(),
+                        "containerW" to containerW.toInt().toString(),
+                        "containerH" to containerH.toInt().toString(),
+                    ),
+                )
+            }
+        }
+
+        // v0.5.0 (G4): ONE expansion for the preview render list — text
+        // overlays with an entrance animation render as word/letter
+        // segments; everything else passes through unchanged. The build
+        // is memoised per project revision (overlay edits never touch
+        // the decoder — effectiveSignature excludes overlays, v0.3.1).
+        // PR#34 (ponto 5): the EYE now also hides the layer from the
+        // PREVIEW — the hidden TEXT/IMAGE tracks' overlays (and their
+        // segments) are filtered OUT of the render list. The EXPORT
+        // keeps the FULL list (the layer is in the project — unchanged
+        // without warning; the export screen warns, see below).
+        val hiddenTracks = state.hiddenTracks
+        val expanded = remember(project, hiddenTracks) {
+            val full = com.onevideog.editor.editor.ExpandedOverlays.build(project)
+            val hideText = com.onevideog.editor.ui.editor.TRACK_TEXT in hiddenTracks
+            val hideImage = com.onevideog.editor.ui.editor.TRACK_IMAGE in hiddenTracks
+            if (!hideText && !hideImage) {
+                full
+            } else {
+                // Render list: hidden kinds drop (segments with them).
+                val overlays = full.overlays.filter { ov ->
+                    when (ov.kind) {
+                        com.onevideog.editor.data.OverlayKind.TEXT -> !hideText
+                        com.onevideog.editor.data.OverlayKind.IMAGE -> !hideImage
+                    }
+                }
+                // Segment plans/parent links of hidden parents drop too.
+                val keptParents = project.overlays.filter { ov ->
+                    when (ov.kind) {
+                        com.onevideog.editor.data.OverlayKind.TEXT -> !hideText
+                        com.onevideog.editor.data.OverlayKind.IMAGE -> !hideImage
+                    }
+                }.map { it.id }.toSet()
+                val plans = full.segmentPlans.filterKeys { segId ->
+                    val parentId = com.onevideog.editor.editor.ExpandedOverlays
+                        .parentIdOf(segId) ?: segId
+                    parentId in keptParents
+                }
+                val parentOf = full.parentOfSegment.filterValues { it in keptParents }
+                full.copy(overlays = overlays, segmentPlans = plans, parentOfSegment = parentOf)
+            }
+        }
+
+        OverlayLayer(
+            overlays = expanded.overlays,
+            playheadMs = { state.playheadMs },
+            contentAspect = { contentAspect },
+            contentWidthPx = { fitted.width },
+            contentHeightPx = { fitted.height },
+            selectedOverlayId = { state.selectedOverlayId },
+            gestureOverride = { gestureState },
+            parents = { project.overlays },
+            // v0.5.9: the SAME layout function as the export composite —
+            // segments are placed per frame through
+            // AnimatedTextLayout.segmentPlacement (project-frame reference).
+            segmentPlans = { expanded.segmentPlans },
+            // v0.9.0 (L2): the project camera — the SAME pure CameraMath
+            // the export consumes (overlays ride the video plane per depth).
+            camera = { project.camera },
+            // v0.5.9 (PONTO C): overlays are not drawn while the video is
+            // video=none/BUFFERING/IDLE (see the gate above).
+            drawOverlays = { overlaysDrawn },
+            // v0.12.2 (PONTO 2): the layer is the STAGE; the content
+            // box sits at the fitted rect's origin (see contentOrigin).
+            contentOrigin = { contentOrigin },
+            opId = previewOpId,
+            onTap = { overlay ->
+                // Clear any stale gesture override (a tap ends the
+                // gesture without committing a transform). The overlay
+                // here is already the gesture/selection TARGET (the
+                // parent for animated text segments).
+                gestureState = null
+                if (overlay == null) {
+                    // v0.5.1: unified exclusive selection (tap on empty
+                    // stage clears every kind).
+                    viewModel.clearSelection()
+                } else {
+                    viewModel.selectTimelineClip(
+                        if (overlay.isText) {
+                            com.onevideog.editor.editor.ClipKind.TEXT
+                        } else {
+                            com.onevideog.editor.editor.ClipKind.IMAGE
+                        },
+                        overlay.id,
+                    )
+                }
+            },
+            onGesture = { overlay, transform ->
+                gestureState = overlay.id to transform
+            },
+            onGestureEnd = { overlay, transform ->
+                gestureState = null
+                DiagnosticsLogger.d(
+                    "timeline", "OVERLAY_TRANSFORM", previewOpId,
+                    "overlay transform committed",
+                    meta = listOf(
+                        "ovId" to DiagSanitizer.fingerprint(overlay.id),
+                        "x" to transform.x.toString(),
+                        "y" to transform.y.toString(),
+                        "scale" to transform.scale.toString(),
+                        "rotDeg" to transform.rotationDeg.toString(),
+                        "opacity" to transform.opacity.toString(),
+                    ),
+                )
+                // v0.5.0 (F1): auto-key commit — with keyframes the
+                // gesture lands on the keyframe at the playhead (or
+                // creates one); without, it writes the base transform
+                // exactly as v0.4.0. ONE undo step per gesture.
+                viewModel.applyTransformEdit(overlay.id) {
+                    transform.withClampedValues()
+                }
+            },
+            onDelete = { overlay ->
+                // v0.5.1: unified selection — deleting deselects every kind.
+                viewModel.clearSelection()
+                viewModel.removeOverlay(overlay.id)
+            },
+        )
 
         // v0.10.1 (PARTE 2): the honest banner over the reduced preview —
         // NAMES the suspended families (one preview-only drop, project and

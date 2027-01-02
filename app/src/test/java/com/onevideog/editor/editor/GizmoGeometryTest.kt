@@ -27,16 +27,20 @@ class GizmoGeometryTest {
 
     @Test
     fun `the vertical arrow zone is 48dp around its head`() {
-        // The green arrow head sits at (0, -(40 + 30)) = (0, -70); a touch
-        // at (0, -50) is 20 px away.
-        val z = GizmoGeometry.zoneAt(0f, -50f, halfW = 50f, halfH = 40f, zoneRadiusPx = zone)
+        // v0.12.2 (RONDA 5, PONTO 2 — minimum 96 dp frame): an 80 px tall
+        // layer gets the 96 px frame, so the green arrow head sits at
+        // (0, -(48 + 30)) = (0, -78) (was (0, -70) on the raw box); a touch
+        // at (0, -60) is 18 px away. Same assertion, new geometry.
+        val z = GizmoGeometry.zoneAt(0f, -60f, halfW = 50f, halfH = 40f, zoneRadiusPx = zone)
         assertEquals(GizmoGeometry.Zone.MOVE_Y, z)
     }
 
     @Test
     fun `the rotation knob sits BEYOND the vertical arrow`() {
-        val z = GizmoGeometry.zoneAt(0f, -95f, halfW = 50f, halfH = 40f, zoneRadiusPx = zone)
-        // rotate head: (0, -(40 + 30 + 38.4)) = (0, -108.4); (0,-95) is 13.4 away.
+        // v0.12.2 (RONDA 5, PONTO 2 — minimum 96 dp frame): the knob is at
+        // (0, -(48 + 30 + 38.4)) = (0, -116.4) and the arrow head at (0, -78);
+        // (0, -112) is 4.4 from the knob and 34 from the arrow.
+        val z = GizmoGeometry.zoneAt(0f, -112f, halfW = 50f, halfH = 40f, zoneRadiusPx = zone)
         assertEquals(GizmoGeometry.Zone.ROTATE, z)
     }
 
@@ -90,18 +94,20 @@ class GizmoGeometryTest {
         val halfH = 2f
         val minOffset = GizmoGeometry.minHandleOffsetPx(halfW, halfH, zone)
         assertTrue("handles must clear the tiny box", minOffset >= zone)
-        // And the handle hits still classify.
+        // And the handle hits still classify. v0.12.2 (RONDA 5, PONTO 2 —
+        // minimum 96 dp frame): a 4×4 px layer gets the 96 px frame, so the
+        // arrow head sits at (48 + 30, 0) — 76 px clear of the box (was 30).
         assertEquals(
             GizmoGeometry.Zone.MOVE_X,
-            GizmoGeometry.zoneAt(2f + 30f, 0f, halfW, halfH, zone),
+            GizmoGeometry.zoneAt(48f + 30f, 0f, halfW, halfH, zone),
         )
         assertEquals(
             GizmoGeometry.Zone.MOVE_Y,
-            GizmoGeometry.zoneAt(0f, -(2f + 30f), halfW, halfH, zone),
+            GizmoGeometry.zoneAt(0f, -(48f + 30f), halfW, halfH, zone),
         )
         assertEquals(
             GizmoGeometry.Zone.ROTATE,
-            GizmoGeometry.zoneAt(0f, -(2f + 30f + 38.4f), halfW, halfH, zone),
+            GizmoGeometry.zoneAt(0f, -(48f + 30f + 38.4f), halfW, halfH, zone),
         )
     }
 

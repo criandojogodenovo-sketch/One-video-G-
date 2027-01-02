@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -336,10 +337,17 @@ private fun applyGestureOverride(
     }
 }
 
-/** Point containment against a rotated rect (for touch hit-testing). */
-internal fun PlacedOverlay.contains(point: Offset): Boolean {
+/**
+ * v0.12.2 (RONDA 5, PONTO 2 — «selecção mínima de 48dp»): the tap-selection
+ * test against the layer's box, never smaller than [GizmoGeometry
+ * .MIN_SELECTION_DP] around a small layer ([GizmoGeometry.selectionHalfExtents]).
+ * [zoneRadiusPx] is the gizmo zone radius in px (24 dp); 0 keeps the bare
+ * content box (the pre-v0.12.2 rule).
+ */
+internal fun PlacedOverlay.contains(point: Offset, zoneRadiusPx: Float = 0f): Boolean {
     val local = toLocal(point)
-    return abs(local.x) <= widthPx / 2f && abs(local.y) <= heightPx / 2f
+    val selection = GizmoGeometry.selectionHalfExtents(widthPx / 2f, heightPx / 2f, zoneRadiusPx)
+    return abs(local.x) <= selection.halfW && abs(local.y) <= selection.halfH
 }
 
 /** Maps a canvas point into the overlay's un-rotated local space. */
@@ -446,6 +454,19 @@ internal fun OverlayLayer(
      * the video actually renders again. Clip-less projects always pass true.
      */
     drawOverlays: () -> Boolean = { true },
+    /**
+     * v0.12.2 (RONDA 5, PONTO 2 — «nada sobre a barra superior» /
+     * «desenho e toque iguais»): the top-left corner of the CONTENT box
+     * (the fitted video rect) in this layer's own coordinates. The layer
+     * itself is the STAGE: its root — the gesture surface AND the chrome
+     * canvas — fills the stage and is CLIPPED to it, so a handle can never
+     * be drawn over the top bar or the transport, and whatever is drawn is
+     * exactly what is touchable. The content keeps its own clipped box at
+     * [contentOrigin] (the export parity contract — nothing bleeds into
+     * the letterbox). Default `Offset.Zero` = the layer IS the content box
+     * (the pre-v0.12.2 layout).
+     */
+    contentOrigin: () -> Offset = { Offset.Zero },
     onTap: (OverlayItem?) -> Unit,
     onGesture: (OverlayItem, OverlayTransform) -> Unit,
     onGestureEnd: (OverlayItem, OverlayTransform) -> Unit,
@@ -654,6 +675,10 @@ internal fun OverlayLayer(
     val currentPlayhead = rememberUpdatedState(playhead)
     val currentW = rememberUpdatedState(contentW)
     val currentH = rememberUpdatedState(contentH)
+    // v0.12.2 (PONTO 2): the content box's origin inside the stage-sized
+    // layer — pointer positions arrive in LAYER (stage) coordinates and are
+    // taken into CONTENT coordinates before any geometry.
+    val currentOrigin = rememberUpdatedState(contentOrigin())
     val currentOnTap = rememberUpdatedState(onTap)
     val currentOnGesture = rememberUpdatedState(onGesture)
     val currentOnGestureEnd = rememberUpdatedState(onGestureEnd)
@@ -666,17 +691,35 @@ internal fun OverlayLayer(
             ?: placement.overlay.takeIf { it.id == wantedId }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // ------------- content layer (clipped, interactive) -------------
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clipToBounds()
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val w = currentW.value
-                        val h = currentH.value
+    // v0.12.2 (RONDA 5, PONTO 2 — «nada sobre a barra superior» e «desenho
+    // e toque iguais»): the layer is the STAGE. Its root carries BOTH the
+    // gesture surface and the chrome canvas and is CLIPPED to the stage, so
+    // (a) a handle of a layer near the top edge can never be drawn over the
+    // top bar / the transport, and (b) everything that is drawn is inside
+    // the touch surface — before, the chrome was an UNCLIPPED canvas (handles
+    // visible over the letterbox and the chrome) while the gesture surface
+    // was the clipped content box (those same handles were dead to the
+    // finger). The CONTENT keeps its own clipped box at [contentOrigin].
+    val contentW_Dp = with(density) { contentW.toDp() }
+    val contentH_Dp = with(density) { contentH.toDp() }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val w = currentW.value
+                    val h = currentH.value
+                    // v0.12.2 (PONTO 2): pointer positions arrive in LAYER
+                    // (stage) coordinates; the overlay geometry lives in
+                    // CONTENT coordinates.
+                    val origin = currentOrigin.value
+                    val downContent = down.position - origin
+                    // v0.12.2 (PONTO 2): the ONE zone radius — the drawing's
+                    // (GizmoGeometry.TOUCH_RADIUS_DP), so what is drawn is
+                    // exactly what is touched.
+                    val zoneR = GizmoGeometry.TOUCH_RADIUS_DP.dp.toPx()
                         // v0.5.4: a degenerate content space (collapsed stage,
                         // e.g. the reported 53×30 px surface) must not host
                         // gestures — deltas divide by the content size, so a
@@ -701,8 +744,11 @@ internal fun OverlayLayer(
                         // v0.5.0: hit placement -> gesture/selection target
                         // (the PARENT for animated text segments, the overlay
                         // itself otherwise).
+                        // v0.12.2 (PONTO 2 — «selecção mínima de 48dp»): the
+                        // selection test never smaller than 48 dp around a
+                        // small layer.
                         val hitTarget = layerPlacements
-                            .lastOrNull { it.contains(down.position) }
+                            .lastOrNull { it.contains(downContent, zoneR) }
                             ?.let { targetFor(it) }
                         // v0.5.0: chrome/geometry for the SELECTED PARENT (the
                         // bounding box of its segment placements when animated).
@@ -739,9 +785,9 @@ internal fun OverlayLayer(
                             // below) but never start a transform/delete
                             // gesture — v0.3.0 layer lock (segments inherit
                             // the parent's lock, so animated blocks behave the
-                            // same). The pointerInput scope is a Density —
-                            // resolve zones in px.
-                            val zoneR = 24.dp.toPx()
+                            // same). The zone radius is resolved above from
+                            // GizmoGeometry.TOUCH_RADIUS_DP (the pointerInput
+                            // scope is a Density — 24 dp in px).
                             gestureTarget = hitTarget
                             base = KeyframeEvaluator.evaluate(
                                 hitTarget, currentPlayhead.value,
@@ -758,7 +804,12 @@ internal fun OverlayLayer(
                             // 48 dp wide and the handles sit OUTSIDE the box
                             // on stems — a tiny layer still shows and hits
                             // every handle.
-                            mode = when (selectedChrome.zoneOf(down.position, zoneR)) {
+                            // v0.12.2 (RONDA 5, PONTO 2): the same call now
+                            // decides the NEW rules — a touch INSIDE the
+                            // content is always the free move (checked before
+                            // any handle), and the handles sit on the 96 dp
+                            // minimum frame, outside a small layer's content.
+                            mode = when (selectedChrome.zoneOf(downContent, zoneR)) {
                                 GizmoGeometry.Zone.DELETE -> GestureMode.DELETE
                                 GizmoGeometry.Zone.ROTATE -> GestureMode.ROTATE
                                 GizmoGeometry.Zone.RESIZE_NW,
@@ -774,13 +825,24 @@ internal fun OverlayLayer(
                                 lastHandleAngle = angleDeg(
                                     selectedChrome.centerX,
                                     selectedChrome.centerY,
-                                    down.position,
+                                    downContent,
                                 )
                             }
                             currentOnGesture.value(hitTarget, base)
                         }
+                        // v0.12.2 (PONTO 2 — «redimensionar sem saltos»): the
+                        // transform AT THE GESTURE'S START. The corner resize
+                        // and the rotation are recomputed from IT on every
+                        // event (the closed form — GizmoGeometry
+                        // .resizeTransform / rotateTransform). The old code
+                        // applied the ratio to the RUNNING value each event:
+                        // `running × dist/start` compounded, so any outward
+                        // drag slammed the scale to the maximum within a few
+                        // frames and the rotation ran n× faster than the
+                        // finger.
+                        val gestureBase = base
                         val scaleStart = selectedChrome?.let {
-                            distance(it.centerX, it.centerY, down.position)
+                            distance(it.centerX, it.centerY, downContent)
                         } ?: 1f
                         while (true) {
                             val event = awaitPointerEvent()
@@ -838,8 +900,13 @@ internal fun OverlayLayer(
                                         rotationDeg = pb.rotationDeg + pinchRotateAccum,
                                     )
                                 } else {
-                                    val pointer = pressedPointers
-                                        .firstOrNull()?.position ?: down.position
+                                    // v0.12.2 (PONTO 2): pointer positions are
+                                    // LAYER (stage) coordinates — content
+                                    // coordinates for the geometry below.
+                                    val pointer = (
+                                        pressedPointers.firstOrNull()?.position
+                                            ?: down.position
+                                        ) - origin
                                     when (mode) {
                                         GestureMode.MOVE -> base.copy(
                                             x = (base.x + pan.x / w).coerceIn(0f, 1f),
@@ -875,9 +942,14 @@ internal fun OverlayLayer(
                                             // pegs resize PROPORTIONALLY — the
                                             // shared, JVM-tested pure ratio
                                             // (uniform scale, aspect locked).
-                                            base.copy(
+                                            // v0.12.2 (PONTO 2): from the GESTURE
+                                            // START — the shared pure ratio applied
+                                            // to the START scale (the closed form
+                                            // of GizmoGeometry.resizeTransform),
+                                            // never to the running value.
+                                            gestureBase!!.copy(
                                                 scale = GizmoGeometry.proportionalScale(
-                                                    base.scale, scaleStart, dist,
+                                                    gestureBase!!.scale, scaleStart, dist,
                                                 ),
                                             )
                                         }
@@ -893,9 +965,13 @@ internal fun OverlayLayer(
                                                 lastHandleAngle, angle,
                                             )
                                             lastHandleAngle = angle
-                                            base.copy(
-                                                rotationDeg = base.rotationDeg +
-                                                    rotateAccum,
+                                            // v0.12.2 (PONTO 2): the accumulated
+                                            // angle is added to the GESTURE
+                                            // START rotation — once, never to the
+                                            // running value (rotateTransform).
+                                            GizmoGeometry.rotateTransform(
+                                                gestureBase!!,
+                                                rotateAccum,
                                             )
                                         }
                                         else -> null
@@ -929,30 +1005,51 @@ internal fun OverlayLayer(
                         }
                     }
                 },
+    ) {
+        // ------------- content box (at the content origin, clipped) -------------
+        // Pass 1 — content: EVERY active overlay renders its pixels here,
+        // always (v0.5.3 Compose children; children are composed in zOrder
+        // order — placements are sorted ascending, matching the export's
+        // texture FIFO). v0.12.2 (PONTO 2): the box is the CONTENT rect,
+        // placed at [contentOrigin] inside the stage-sized layer and
+        // clipped to it (the parity contract is unchanged — nothing bleeds
+        // into the letterbox).
+        Box(
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        currentOrigin.value.x.roundToInt(),
+                        currentOrigin.value.y.roundToInt(),
+                    )
+                }
+                .size(contentW_Dp, contentH_Dp)
+                .clipToBounds(),
         ) {
-            // Pass 1 — content: EVERY active overlay renders its pixels
-            // here, always (v0.5.3 Compose children; children are composed
-            // in zOrder order — placements are sorted ascending, matching
-            // the export's texture FIFO).
             placements.forEach { placed ->
                 OverlayPlacementContent(placed, density)
             }
         }
 
-        // ------------- chrome layer (unclipped, non-interactive) -------------
-        // Pass 2 — selection chrome: drawn in its OWN layer, ONLY for the
-        // selected PARENT (bounding box of its segments when animated), on
-        // top of all content so the handles sit above everything. A LOCKED
-        // layer draws bounds-only chrome (no handles): the handles would be
-        // inert and only invite dead taps (v0.4.0 — E3). No pointer input:
-        // touches fall through to the content layer.
+        // ------------- chrome canvas (stage-sized, clipped by the root) -------------
+        // Pass 2 — selection chrome: drawn ONLY for the selected PARENT
+        // (bounding box of its segments when animated), on top of all
+        // content so the handles sit above everything. A LOCKED layer draws
+        // bounds-only chrome (no handles): the handles would be inert and
+        // only invite dead taps (v0.4.0 — E3). No pointer input of its own:
+        // the ROOT surface (above) owns the gesture, and the root's clip is
+        // the canvas's clip — drawn ⇔ touchable.
         Canvas(modifier = Modifier.fillMaxSize()) {
             val chrome = parentChromeBox(placements, selectedId)
                 ?: return@Canvas
             val locked = parentsList
                 .firstOrNull { it.id == (chrome.parentId ?: chrome.overlay.id) }
                 ?.locked ?: chrome.overlay.locked
-            drawSelectionChrome(chrome, interactive = !locked)
+            // v0.12.2 (PONTO 2): the chrome geometry is in CONTENT
+            // coordinates — drawn at the content origin inside the stage.
+            val origin = currentOrigin.value
+            translate(left = origin.x, top = origin.y) {
+                drawSelectionChrome(chrome, interactive = !locked)
+            }
         }
     }
 }
@@ -1177,6 +1274,14 @@ private fun PlacedOverlay.distanceTo(point: Offset): Float =
  * The legacy single-corner scale knob, top-centre rotate stem and in-box
  * delete chip are kept above as private helpers (no function disappears);
  * the drawing now consumes the GizmoGeometry layout exclusively.
+ *
+ * v0.12.2 (RONDA 5, PONTO 2 — «moldura mínima de cerca de 96dp, pegas fora
+ * do conteúdo; desenho e toque iguais»): the outline and every stem start
+ * from the FRAME — [GizmoGeometry.frameHalfExtents]: the content box,
+ * never smaller than 96 dp. On a small text the orange frame is the 96 dp
+ * minimum (the content's own box is drawn as a thin inner outline), and
+ * the pegs/arrows/knob/chip all sit on it — OUTSIDE the content, exactly
+ * where [GizmoGeometry.zoneAt] tests them.
  */
 private fun DrawScope.drawSelectionChrome(placed: PlacedOverlay, interactive: Boolean) {
     val accent = Color(0xFFF23A12)
@@ -1190,34 +1295,51 @@ private fun DrawScope.drawSelectionChrome(placed: PlacedOverlay, interactive: Bo
     val cy = placed.centerY
     val halfW = placed.widthPx / 2f
     val halfH = placed.heightPx / 2f
-    val h = GizmoGeometry.localHandles(halfW, halfH, zone)
-    val left = cx - halfW
-    val top = cy - halfH
+    // v0.12.2 (PONTO 2): the FRAME — the SAME pure extents the hit test
+    // uses (GizmoGeometry.zoneAt → frameHalfExtents): draw == touch.
+    val frame = GizmoGeometry.frameHalfExtents(halfW, halfH, zone)
+    val h = GizmoGeometry.localHandles(frame.halfW, frame.halfH, zone)
+    val left = cx - frame.halfW
+    val top = cy - frame.halfH
+    // True when the minimum frame grew the box (a small layer).
+    val frameIsMin = frame.halfW > halfW + 0.5f || frame.halfH > halfH + 0.5f
     withTransform({
         rotate(degrees = placed.transform.rotationDeg, pivot = Offset(cx, cy))
     }) {
+        // The FRAME outline (the 96 dp minimum on a small layer).
         drawRoundRect(
             color = if (interactive) accent else accent.copy(alpha = 0.5f),
             topLeft = Offset(left, top),
-            size = Size(placed.widthPx, placed.heightPx),
+            size = Size(frame.halfW * 2f, frame.halfH * 2f),
             cornerRadius = CornerRadius(8f, 8f),
             style = Stroke(width = 2.5f),
         )
+        // v0.12.2 (PONTO 2): the CONTENT's own box, as a thin inner outline,
+        // whenever the frame is larger than it — the user sees both the
+        // text/image limits and the handles' frame.
+        if (frameIsMin) {
+            drawRect(
+                color = accent.copy(alpha = 0.45f),
+                topLeft = Offset(cx - halfW, cy - halfH),
+                size = Size(placed.widthPx, placed.heightPx),
+                style = Stroke(width = 1.5f),
+            )
+        }
         if (!interactive) return@withTransform
-        // ---- RED horizontal arrow (axis-locked X) ----
+        // ---- RED horizontal arrow (axis-locked X) — from the frame's edge ----
         val xTip = Offset(cx + h.moveX.first, cy)
         drawLine(
             color = axisXColor,
-            start = Offset(cx + halfW, cy),
+            start = Offset(cx + frame.halfW, cy),
             end = xTip - Offset(handleR * 0.8f, 0f),
             strokeWidth = 3f,
         )
         drawArrowHead(axisXColor, xTip, directionRad = 0f, sizePx = handleR * 1.1f)
-        // ---- GREEN vertical arrow (axis-locked Y) ----
+        // ---- GREEN vertical arrow (axis-locked Y) — from the frame's edge ----
         val yTip = Offset(cx, cy + h.moveY.second)
         drawLine(
             color = axisYColor,
-            start = Offset(cx, cy - halfH),
+            start = Offset(cx, cy - frame.halfH),
             end = yTip + Offset(0f, handleR * 0.8f),
             strokeWidth = 3f,
         )
@@ -1229,7 +1351,8 @@ private fun DrawScope.drawSelectionChrome(placed: PlacedOverlay, interactive: Bo
         // ---- Rotation knob: ring + ARC with a curved-arrow icon ----
         // (NEVER an X — the delete chip is the only X.)
         val knob = Offset(cx, cy + h.rotate.second)
-        drawLine(color = accent, start = Offset(cx, cy - halfH), end = knob, strokeWidth = 2.5f)
+        // v0.12.2 (PONTO 2): the stem starts at the FRAME's top edge.
+        drawLine(color = accent, start = Offset(cx, cy - frame.halfH), end = knob, strokeWidth = 2.5f)
         drawCircle(color = Color(0xCC1B1C22), radius = handleR, center = knob)
         drawCircle(color = accent, radius = handleR, center = knob, style = Stroke(width = 2.5f))
         drawCurvedArrowIcon(knob, handleR, accent)
