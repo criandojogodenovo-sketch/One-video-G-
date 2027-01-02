@@ -207,8 +207,14 @@ fun TimelineStrip(
         // as pistas»): the heads are (name, heightDp) pairs computed by the
         // SAME packers as the body rows — VID/SOM/TEX/IMA in the BODY's draw
         // order, each label sitting exactly next to the rows it names.
-        val trackHeads = remember(state.project?.overlays, state.project?.audioClips) {
-            timelineTrackHeads(state.project)
+        // v0.12.2 (RONDA 5, PONTO 4): the heads follow the BODY's visibility
+        // rules for the hidden tracks (VID/SOM collapse; TEX/IMA stay).
+        val hiddenTracks = state.hiddenTracks
+        val trackHeads = remember(
+            state.project?.overlays, state.project?.audioClips, state.project?.clips,
+            hiddenTracks,
+        ) {
+            timelineTrackHeads(state.project, hiddenTracks)
         }
         // v0.12.2 (RONDA 5, PONTO 1 — «VÍDEO ENCURTADO»): the REAL content
         // width (pure — TimelineViewMath.contentWidthPx). The ruler, the
@@ -223,7 +229,7 @@ fun TimelineStrip(
         // beyond the cap. Was a fixed 220 dp: a video-only project gives
         // 130 dp back to the preview. Pure — EditorLayoutTest.
         val timelineHeightDp = com.onevideog.editor.editor.EditorLayout
-            .timelineHeightDp(trackHeads.map { it.second })
+            .timelineHeightDp(trackHeads.map { it.second }, videoRowVisible = TRACK_VIDEO !in hiddenTracks)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -233,6 +239,9 @@ fun TimelineStrip(
             TimelineTrackHeads(
                 viewModel = viewModel,
                 heads = trackHeads,
+                // v0.12.2 (PONTO 4): the header scrolls WITH the body — the
+                // labels stay beside their lanes at any scroll position.
+                scrollPx = { vScroll.value.toFloat() },
             )
             Box(
                 modifier = Modifier
@@ -537,12 +546,24 @@ internal fun visibleTrackNames(project: com.onevideog.editor.data.OvgProject?): 
  * lane counts): VID (64 dp), SOM (38 dp × visible audio lanes), TEX
  * (30 dp × visible text lanes), IMA (30 dp × visible image lanes). Pure —
  * JVM-tested.
+ *
+ * v0.12.2 (RONDA 5, PONTO 4 — «o rótulo TEX cobre todas as faixas de
+ * texto; IMA só imagens»): the header now follows the SAME visibility the
+ * BODY applies to [hiddenTracks] — the body collapses the VIDEO row and the
+ * AUDIO rows when their track is hidden, while TEX/IMA lanes stay drawn
+ * (dimmed). The header used to keep VID/SOM no matter what, so hiding
+ * either shifted every label below it onto the WRONG lanes (TEX beside the
+ * image lanes, IMA below everything). Each label is one cell that spans
+ * ALL the lanes of its kind, and sits exactly beside them.
  */
 internal fun timelineTrackHeads(
     project: com.onevideog.editor.data.OvgProject?,
+    hiddenTracks: Set<String> = emptySet(),
 ): List<Pair<String, Float>> {
-    if (project == null) return listOf(TRACK_VIDEO to TRACK_VIDEO_ROW_DP)
-    val audioLanes = if (project.audioClips.isEmpty()) 0
+    if (project == null) {
+        return if (TRACK_VIDEO in hiddenTracks) emptyList() else listOf(TRACK_VIDEO to TRACK_VIDEO_ROW_DP)
+    }
+    val audioLanes = if (project.audioClips.isEmpty() || TRACK_AUDIO in hiddenTracks) 0
     else ((com.onevideog.editor.editor.AudioLanePacker.pack(project.audioClips)
         .maxOfOrNull { it.lane } ?: -1) + 1)
     val textOverlays = project.overlays.filter { it.isText }
@@ -550,7 +571,7 @@ internal fun timelineTrackHeads(
     val textLanes = visibleOverlayLanes(textOverlays)
     val imageLanes = visibleOverlayLanes(imageOverlays)
     return buildList {
-        add(TRACK_VIDEO to TRACK_VIDEO_ROW_DP)
+        if (TRACK_VIDEO !in hiddenTracks) add(TRACK_VIDEO to TRACK_VIDEO_ROW_DP)
         if (audioLanes > 0) add(TRACK_AUDIO to TRACK_AUDIO_ROW_DP * audioLanes)
         if (textLanes > 0) add(TRACK_TEXT to TRACK_OVERLAY_ROW_DP * textLanes)
         if (imageLanes > 0) add(TRACK_IMAGE to TRACK_OVERLAY_ROW_DP * imageLanes)
@@ -588,12 +609,26 @@ internal const val TRACK_AUDIO = "SOM"
 private fun TimelineTrackHeads(
     viewModel: EditorViewModel,
     heads: List<Pair<String, Float>>,
+    /**
+     * v0.12.2 (RONDA 5, PONTO 4): the BODY's vertical scroll (px). The
+     * header column scrolls WITH it — before, a body taller than the
+     * strip (many lanes; far more common with the compact timeline) slid
+     * its lanes under a FIXED header, so TEX/IMA ended up beside the wrong
+     * rows. The column is clipped to the header box so it never draws over
+     * the zoom row or the tools.
+     */
+    scrollPx: () -> Float = { 0f },
 ) {
     val state by viewModel.ui.collectAsState()
-    Column(
+    Box(
         modifier = Modifier
             .width(56.dp)
             .fillMaxHeight()
+            .clipToBounds(),
+    ) {
+    Column(
+        modifier = Modifier
+            .offset { IntOffset(0, -scrollPx().roundToInt()) }
             .padding(top = 26.dp), // alinha com o corpo (por baixo da régua)
     ) {
         heads.forEach { (name, heightDp) ->
@@ -629,6 +664,7 @@ private fun TimelineTrackHeads(
                 }
             }
         }
+    }
     }
 }
 
