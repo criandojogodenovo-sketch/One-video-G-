@@ -5,6 +5,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -23,6 +25,9 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.DecayAnimationSpec
+import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
@@ -49,26 +54,33 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.view.ViewConfiguration
 import com.onevideog.editor.R
 import com.onevideog.editor.data.Clip
 import com.onevideog.editor.editor.EditorViewModel
 import com.onevideog.editor.editor.SpeedRampPlanner
 import com.onevideog.editor.editor.ThumbFiles
 import com.onevideog.editor.editor.ThumbStripMath
+import com.onevideog.editor.editor.TimelineAxisLock
 import com.onevideog.editor.editor.TimelineLogic
 import com.onevideog.editor.editor.TimelineScale
 import com.onevideog.editor.editor.TimelineViewMath
 import com.onevideog.editor.ui.home.formatDuration
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
@@ -230,11 +242,23 @@ fun TimelineStrip(
         // v0.12.2 (RONDA 5, PONTO 4): the heads follow the BODY's visibility
         // rules for the hidden tracks (VID/SOM collapse; TEX/IMA stay).
         val hiddenTracks = state.hiddenTracks
-        val trackHeads = remember(
+        val trackHeadRows = remember(
             state.project?.overlays, state.project?.audioClips, state.project?.clips,
             hiddenTracks,
         ) {
             timelineTrackHeads(state.project, hiddenTracks)
+        }
+        // v0.12.3 (RONDA 6, PONTO 2 — «a linha "+ Adicionar faixa de áudio"
+        // falta em timelineTrackHeads e na altura, o que desalinha os rótulos
+        // e esconde faixas. Incluí-la»): the body draws that hint row between
+        // the audio lanes and the text lanes whenever the project has no
+        // audio — and the header and the strip height now count it
+        // ([timelineBodyRows]: the track heads + the hint row, in the BODY's
+        // order). Before, the strip was one row shorter than its content:
+        // TEX/IMA labels sat one row above their lanes and the last lane
+        // needed a scroll to be seen.
+        val trackHeads = remember(trackHeadRows, state.project?.audioClips) {
+            timelineBodyRows(trackHeadRows, state.project)
         }
         // v0.12.2 (RONDA 5, PONTO 1 — «VÍDEO ENCURTADO»): the REAL content
         // width (pure — TimelineViewMath.contentWidthPx). The ruler, the
@@ -250,15 +274,36 @@ fun TimelineStrip(
         // 130 dp back to the preview. Pure — EditorLayoutTest.
         val timelineHeightDp = com.onevideog.editor.editor.EditorLayout
             .timelineHeightDp(trackHeads.map { it.second }, videoRowVisible = TRACK_VIDEO !in hiddenTracks)
+        // v0.12.3 (RONDA 6, PONTO 2 — «bloquear o eixo no início do gesto»):
+        // the strip-level AXIS LOCK. A vertical drag scrolls the lanes from
+        // ANY point of the strip — empty space, bars, the ruler, the headers
+        // — because the strip consumes it in the INITIAL pass, before any
+        // child drag handler (bars, trim pegs, keyframe dots) can claim it;
+        // a horizontal drag is left to the timeline pan and the children's
+        // own gestures, exactly as before. The axis is decided once, at the
+        // touch slop ([TimelineAxisLock]).
+        val axisLockContext = LocalContext.current
+        val axisLockDecay = rememberSplineBasedDecay<Float>()
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(timelineHeightDp.dp)
-                .onGloballyPositioned { viewportPx = it.size.width.toFloat() },
+                .onGloballyPositioned { viewportPx = it.size.width.toFloat() }
+                .pointerInput(vScroll, axisLockDecay) {
+                    detectTimelineAxisLock(
+                        scroll = vScroll,
+                        decay = axisLockDecay,
+                        touchSlop = viewConfiguration.touchSlop,
+                        minFlingVelocity = ViewConfiguration.get(axisLockContext)
+                            .scaledMinimumFlingVelocity
+                            .toFloat(),
+                    )
+                },
         ) {
             TimelineTrackHeads(
                 viewModel = viewModel,
                 heads = trackHeads,
+                onAddAudio = onAddAudio,
                 // v0.12.2 (PONTO 4): the header scrolls WITH the body — the
                 // labels stay beside their lanes at any scroll position.
                 scrollPx = { vScroll.value.toFloat() },
@@ -500,14 +545,23 @@ fun TimelineStrip(
                     }
                 }
                 if (project.audioClips.isEmpty()) {
-                    Text(
-                        stringResource(R.string.timeline_add_audio_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // v0.12.3 (PONTO 2): a FIXED row height — the header's
+                    // "+ SOM" cell is 1:1 with it at any font scale (was the
+                    // text's natural height, unknown to the header/height).
+                    Box(
                         modifier = Modifier
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .height(TRACK_ADD_AUDIO_ROW_DP.dp)
+                            .width(contentWidthDp)
                             .clickable(onClick = onAddAudio),
-                    )
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text(
+                            stringResource(R.string.timeline_add_audio_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                        )
+                    }
                 }
                 // PR#34 (ponto 5): a hidden TEXT/IMAGE track keeps its
                 // lanes DRAWN — esbatida (dimmed) — so the user can see and
@@ -603,6 +657,40 @@ internal fun timelineTrackHeads(
     }
 }
 
+/** v0.12.3 (RONDA 6, PONTO 2): the "+ Adicionar faixa de áudio" hint row. */
+internal const val TRACK_ADD_AUDIO = "+SOM"
+
+/** v0.12.3 (PONTO 2): the hint row's height (dp) — fixed, shared by the body row and the header cell. */
+internal const val TRACK_ADD_AUDIO_ROW_DP = 36f
+
+/**
+ * v0.12.3 (RONDA 6, PONTO 2): the rows the BODY of the timeline draws, in its
+ * order — [heads] (the track heads) plus the "+ Adicionar faixa de áudio"
+ * hint row, which the body draws between the audio lanes and the text lanes
+ * whenever the project has no audio clips. The header column and the strip
+ * height BOTH consume this list, so every label sits beside its own row and
+ * the strip is never shorter than its content. Pure — JVM-tested
+ * (TimelineBodyRowsTest).
+ */
+internal fun timelineBodyRows(
+    heads: List<Pair<String, Float>>,
+    project: com.onevideog.editor.data.OvgProject?,
+): List<Pair<String, Float>> {
+    if (project == null || project.audioClips.isNotEmpty()) return heads
+    val hint = TRACK_ADD_AUDIO to TRACK_ADD_AUDIO_ROW_DP
+    // The body's order: video, audio lanes, the hint, text lanes, image
+    // lanes — after the SOM head when there is one, else before the first
+    // overlay head (the video head may be hidden too), else at the end.
+    val afterAudio = heads.indexOfFirst { it.first == TRACK_AUDIO }
+    val firstOverlay = heads.indexOfFirst { it.first == TRACK_TEXT || it.first == TRACK_IMAGE }
+    val index = when {
+        afterAudio >= 0 -> afterAudio + 1
+        firstOverlay >= 0 -> firstOverlay
+        else -> heads.size
+    }
+    return heads.toMutableList().apply { add(index, hint) }
+}
+
 /** Visible lanes of a packed overlay group (the body caps at 4 per kind). */
 internal fun visibleOverlayLanes(overlays: List<com.onevideog.editor.data.OverlayItem>): Int {
     if (overlays.isEmpty()) return 0
@@ -620,6 +708,94 @@ internal const val TRACK_VIDEO = "VID"
 internal const val TRACK_TEXT = "TEX"
 internal const val TRACK_IMAGE = "IMA"
 internal const val TRACK_AUDIO = "SOM"
+
+/**
+ * v0.12.3 (RONDA 6, PONTO 2): the strip-level gesture that gives every
+ * timeline drag ONE axis ([TimelineAxisLock]):
+ *
+ *  - the pointer is followed in the [PointerEventPass.Initial] — the strip
+ *    sees every move BEFORE its children;
+ *  - under the touch slop nothing happens (taps, long-presses and the
+ *    children's own gestures are untouched);
+ *  - once the slop is crossed the axis is locked: a VERTICAL drag is
+ *    CONSUMED here (so every child drag handler — bar bodies, trim pegs,
+ *    keyframe dots, the pan, the content's own scrollable — cancels, which
+ *    is what Compose does for a consumed change) and scrolls [scroll]
+ *    through its non-suspending dispatchRawDelta; a
+ *    HORIZONTAL drag is left alone — the timeline pan and the children's
+ *    horizontal gestures work exactly as before;
+ *  - on release, a fast vertical drag flings the lanes (the platform's
+ *    minimum fling velocity; a spline decay, like a scrollable).
+ */
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectTimelineAxisLock(
+    scroll: androidx.compose.foundation.ScrollState,
+    decay: DecayAnimationSpec<Float>,
+    touchSlop: Float,
+    minFlingVelocity: Float,
+) {
+    // Compose 1.7's PointerInputScope is not a CoroutineScope on purpose —
+    // the fling gets its own structured scope here (cancelled with the
+    // pointerInput, and by the next touch).
+    coroutineScope {
+        var flingJob: kotlinx.coroutines.Job? = null
+        while (true) {
+            // The gesture itself runs in the pointer-event scope (which only
+            // allows its own awaiting calls — the scroll is driven with the
+            // non-suspending dispatchRawDelta); the fling it produces is
+            // launched OUTSIDE, in this coroutine scope.
+            val flingVelocity = awaitPointerEventScope {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                flingJob?.cancel() // a new touch stops a fling in progress
+                val lock = TimelineAxisLock(touchSlop)
+                val tracker = VelocityTracker()
+                tracker.addPosition(down.uptimeMillis, down.position)
+                var last = down.position
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) break
+                    val axis = lock.onMove(
+                        dxFromDown = change.position.x - down.position.x,
+                        dyFromDown = change.position.y - down.position.y,
+                    )
+                    if (axis == TimelineAxisLock.Axis.VERTICAL) {
+                        scroll.dispatchRawDelta(lock.scrollDeltaFor(change.position.y - last.y))
+                        change.consume()
+                    }
+                    tracker.addPosition(change.uptimeMillis, change.position)
+                    last = change.position
+                }
+                val velocity = tracker.calculateVelocity().y
+                if (lock.axis == TimelineAxisLock.Axis.VERTICAL &&
+                    lock.shouldFling(velocity, minFlingVelocity)
+                ) {
+                    lock.flingVelocityFor(velocity)
+                } else {
+                    null
+                }
+            }
+            if (flingVelocity != null) {
+                flingJob = launch { flingTimeline(scroll, flingVelocity, decay) }
+            }
+        }
+    }
+}
+
+/** The lanes' fling after a fast vertical drag (content velocity in px/s). */
+private suspend fun flingTimeline(
+    scroll: androidx.compose.foundation.ScrollState,
+    startVelocity: Float,
+    decay: DecayAnimationSpec<Float>,
+) {
+    var last = 0f
+    val animation = Animatable(0f)
+    scroll.scroll {
+        animation.animateDecay(startVelocity, decay) {
+            scrollBy(value - last)
+            last = value
+        }
+    }
+}
 
 /**
  * v0.12.0 (interface): the track-header column — each row: the NAME (mono,
@@ -643,6 +819,8 @@ private fun TimelineTrackHeads(
      * the zoom row or the tools.
      */
     scrollPx: () -> Float = { 0f },
+    /** v0.12.3 (PONTO 2): the "+ SOM" cell adds an audio track, like the body's hint row. */
+    onAddAudio: () -> Unit = {},
 ) {
     val state by viewModel.ui.collectAsState()
     Box(
@@ -664,6 +842,19 @@ private fun TimelineTrackHeads(
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (name == TRACK_ADD_AUDIO) {
+                    // v0.12.3 (PONTO 2): the hint row's cell — no label, no
+                    // eye; a "+" that adds an audio track.
+                    IconButton(onClick = onAddAudio, modifier = Modifier.size(24.dp)) {
+                        Icon(
+                            Icons.Filled.Add,
+                            contentDescription = stringResource(R.string.timeline_add_audio_hint),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    return@Row
+                }
                 Text(
                     name,
                     style = MaterialTheme.typography.labelSmall,
