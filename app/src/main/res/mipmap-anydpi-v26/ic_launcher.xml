@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v0.9.2 UI redesign: adaptive icon foreground AND background are generated
-     bitmaps (deep-black radial gradient) in every density. The color resource
-     below is kept in sync as a fallback reference. -->
+<!-- v0.12.2 (RONDA 5, PONTO 7): adaptive icon of the OFFICIAL image (fox on a
+     black background), never redrawn: the background layer is the image's own
+     black; the foreground layer is the whole image scaled so the fox spans the
+     SAFE ZONE (central 66 dp of the 108 dp canvas); the monochrome layer is the
+     alpha mask of the same placement (themed icons). Generated bitmaps in every
+     density (see docs/AUDIT_v0.12.2.md); the color resource below is kept in
+     sync as a fallback reference. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@mipmap/ic_launcher_background" />
     <foreground android:drawable="@mipmap/ic_launcher_foreground" />
