@@ -430,6 +430,27 @@ fun ExportScreen(
                         exportFailureText(s.failure),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
+                    // v0.12.2 (RONDA 5, PONTO 10 — «mostrar o erro»): the
+                    // concrete detail (verify/copy/transformer) and the op id
+                    // of the kept record — the FINALIZE failures used to show
+                    // only a generic category.
+                    val kept by com.onevideog.editor.diag.DiagnosticsLogger
+                        .lastExportFailureState()
+                    (s.detail?.takeIf { it.isNotBlank() } ?: kept?.detail)?.let { detail ->
+                        Text(
+                            stringResource(R.string.export_failed_detail, detail),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    val opId = kept?.opId
+                    if (opId != null) {
+                        Text(
+                            stringResource(R.string.export_failed_op, opId),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Text(
                         stringResource(R.string.export_failed_diagnostics),
                         style = MaterialTheme.typography.bodySmall,

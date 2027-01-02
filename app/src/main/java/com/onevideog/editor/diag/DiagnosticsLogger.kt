@@ -68,6 +68,7 @@ object DiagnosticsLogger {
         private set
 
     @Volatile private var interruptedExportLine: String? = null
+    @Volatile private var exportFailures: LastExportFailure? = null
 
     // ------------------------------------------------------------- lifecycle
 
@@ -79,6 +80,9 @@ object DiagnosticsLogger {
             appContext = app
             val storeDir = File(app.filesDir, "diagnostics")
             store = DiagLogStore(storeDir)
+            // v0.12.2 (RONDA 5, PONTO 10): the last export failure lives in
+            // its own file, OUTSIDE the store's rotation.
+            exportFailures = LastExportFailure(File(storeDir, "last-export-failure.txt"))
             val prefs = app.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
             val persisted = prefs.getBoolean(PREF_KEY, false)
             store?.setEnabled(persisted)
@@ -352,6 +356,46 @@ object DiagnosticsLogger {
     /** Called by ExportManager on every terminal state. */
     fun noteExportState(opId: String?, line: String) {
         lastExportStateLine = "op=${opId ?: "-"} $line"
+        // v0.12.2 (PONTO 10 — «a falha exp-69ada46c (FINALIZE) perdeu-se no
+        // log»): every FAILED export state is persisted at once, with the
+        // export's own lines captured while they are still the newest in
+        // the store (the rotation can no longer take them away).
+        if (opId != null && line.startsWith(LastExportFailure.FAILED_PREFIX)) {
+            recordExportFailure(opId, line)
+        }
+    }
+
+    /** The persisted last export failure (null when none was recorded). */
+    fun lastExportFailure(): LastExportFailure.Record? = exportFailures?.load()
+
+    /**
+     * v0.12.2 (PONTO 10): the kept failure as Compose state for the export
+     * screen — re-read whenever an export state is noted.
+     */
+    @androidx.compose.runtime.Composable
+    fun lastExportFailureState(): androidx.compose.runtime.State<LastExportFailure.Record?> {
+        val state = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(lastExportFailure()) }
+        androidx.compose.runtime.LaunchedEffect(lastExportStateLine) {
+            state.value = lastExportFailure()
+        }
+        return state
+    }
+
+    /** Persists the failure record; never throws; the detail is sanitized. */
+    private fun recordExportFailure(opId: String, line: String) {
+        runCatching {
+            val own = store?.readRecentLines(EXPORT_FAILURE_SCAN_LINES)
+                ?.filter { it.contains(opId) }
+                ?.takeLast(LastExportFailure.MAX_LINES)
+                ?: emptyList()
+            val record = LastExportFailure.fromStateLine(
+                opId = opId,
+                stateLine = DiagSanitizer.redact(line, 600),
+                atEpochMs = System.currentTimeMillis(),
+                logLines = own,
+            )
+            exportFailures?.save(record)
+        }
     }
 
     // ------------------------------------------------------------- report
@@ -383,12 +427,17 @@ object DiagnosticsLogger {
             // v0.11.1 (BUG 6): the most recent crash record, from the SAME
             // persisted store the tail reads — shown at the TOP of the report.
             lastCrash = runCatching { s.lastCrashLine() }.getOrNull(),
+            // v0.12.2 (PONTO 10): the kept last export failure — its own
+            // section, never truncated by the rotation.
+            lastExportFailure = runCatching { exportFailures?.load() }.getOrNull(),
         )
     }
 
     /** User-invoked clear: files + registry, never throws. */
     fun clearAll() {
         runCatching { store?.clearAll() }
+        // v0.12.2 (PONTO 10): an explicit user clear wipes the kept failure too.
+        runCatching { exportFailures?.clear() }
         synchronized(lock) { queue.clear() }
         registry.clear()
         lastExportStateLine = null
@@ -397,6 +446,9 @@ object DiagnosticsLogger {
         refreshStats()
         i("diag", "CLEAR", null, "diagnostic logs cleared by user")
     }
+
+    /** Lines scanned back for the failed export's own lines (newest first). */
+    private val EXPORT_FAILURE_SCAN_LINES = 1_200
 
     private fun finalStateFor(stage: String, severity: Severity): String? = when {
         stage == "DONE" || stage == "COMPLETED_OK" -> "success"

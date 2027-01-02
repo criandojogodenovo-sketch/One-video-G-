@@ -466,4 +466,9 @@
     <string name="font_delete">Delete imported font</string>
     <string name="font_missing_warning">“%s” is not available — using the default font.</string>
     <string name="font_licenses_title">Font licences</string>
+    <!-- v0.12.2 (RONDA 5, PONTO 10): last export failure kept outside the rotation -->
+    <string name="export_failed_detail">Detail: %s</string>
+    <string name="export_failed_op">Record %1$s — kept in Diagnostics (last export failure).</string>
+    <string name="diag_last_export_failure">Last export failed: %1$s</string>
+    <string name="diag_copy_last_failure">Copy last export failure</string>
 </resources>

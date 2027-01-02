@@ -94,6 +94,8 @@ object DiagReportBuilder {
         interruptedExport: String?,
         logLines: List<String>,
         lastCrash: String? = null,
+        /** v0.12.2 (PONTO 10): the kept last export failure (outside the rotation). */
+        lastExportFailure: LastExportFailure.Record? = null,
         maxLines: Int = MAX_LOG_LINES,
     ): String {
         val sb = StringBuilder(2048)
@@ -123,6 +125,21 @@ object DiagReportBuilder {
         sb.appendLine(lastExportState ?: "none recorded")
         if (!interruptedExport.isNullOrBlank()) {
             sb.appendLine(interruptedExport)
+        }
+        sb.appendLine()
+        // v0.12.2 (PONTO 10): the last FAILED export kept OUTSIDE the log
+        // rotation — state line + the export's own lines, so a failure can
+        // be investigated even after the tail rotated past it.
+        sb.appendLine("--- Last export failure (kept outside the log rotation) ---")
+        if (lastExportFailure == null) {
+            sb.appendLine("none recorded")
+        } else {
+            sb.appendLine("op=${lastExportFailure.opId} at=${lastExportFailure.atEpochMs} ${lastExportFailure.stateLine}")
+            if (lastExportFailure.logLines.isEmpty()) {
+                sb.appendLine("(no export lines were in the log — diagnostics were off or the store was empty)")
+            } else {
+                lastExportFailure.logLines.forEach { sb.appendLine(it) }
+            }
         }
         sb.appendLine()
         sb.appendLine("--- Recent operations (correlation ids) ---")

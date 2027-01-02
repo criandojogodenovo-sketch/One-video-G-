@@ -185,7 +185,7 @@ reduz pausas de GC sentidas na UI thread.
 O KDoc do `FlameFallbackRenderer` dizia «cached in-memory» e o código **não
 tinha cache** (grep: nenhuma) — `render()` era chamado em cada
 `LaunchedEffect(Unit)` do `FlameFallback`. **Fix**: cache do bitmap (um por
-processo, `invalidateCache()` para testos), `evaluateInto` sem alocação por
+processo, `invalidateCache()` para testes), `evaluateInto` sem alocação por
 pixel, gradiente de calor em escalares (mesmo math — `FlameMathTest` continua
 verde e `evaluate == evaluateInto` está fixado em `PerfProbeTest`).
 

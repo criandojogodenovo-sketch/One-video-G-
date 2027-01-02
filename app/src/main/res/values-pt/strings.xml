@@ -466,4 +466,9 @@
     <string name="font_delete">Apagar letra importada</string>
     <string name="font_missing_warning">“%s” não está disponível — a usar a letra predefinida.</string>
     <string name="font_licenses_title">Licenças das letras</string>
+    <!-- v0.12.2 (RONDA 5, PONTO 10): último export falhado guardado fora da rotação -->
+    <string name="export_failed_detail">Detalhe: %s</string>
+    <string name="export_failed_op">Registo %1$s — guardado em Diagnóstico (último export falhado).</string>
+    <string name="diag_last_export_failure">Último export falhado: %1$s</string>
+    <string name="diag_copy_last_failure">Copiar último export falhado</string>
 </resources>

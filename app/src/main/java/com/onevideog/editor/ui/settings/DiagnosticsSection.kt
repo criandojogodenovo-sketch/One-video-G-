@@ -113,6 +113,35 @@ fun DiagnosticsSection(settings: SettingsRepository) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                // v0.12.2 (RONDA 5, PONTO 10 — «guardar o último export
+                // falhado fora da rotação, mostrar o erro»): the kept record
+                // (op id, stage, category, detail) + copy its full text.
+                val lastFailure by com.onevideog.editor.diag.DiagnosticsLogger.lastExportFailureState()
+                lastFailure?.let { failure ->
+                    Text(
+                        stringResource(R.string.diag_last_export_failure, failure.summary()),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    PosterSecondaryButton(onClick = {
+                        val ok = runCatching {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(
+                                ClipData.newPlainText(
+                                    "Flame Editor last export failure",
+                                    com.onevideog.editor.diag.LastExportFailure.render(failure),
+                                ),
+                            )
+                        }.isSuccess
+                        Toast.makeText(
+                            context,
+                            if (ok) R.string.diag_copied else R.string.diag_copy_failed,
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }) {
+                        Text(stringResource(R.string.diag_copy_last_failure))
+                    }
+                }
             }
         }
 
