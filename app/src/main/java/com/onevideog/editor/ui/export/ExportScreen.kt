@@ -258,7 +258,10 @@ fun ExportScreen(
                 }
             }
 
-            OptionGroup(title = stringResource(R.string.export_resolution)) {
+            OptionGroup(
+                title = stringResource(R.string.export_resolution),
+                note = if (support.can2K) null else ({ OptionNote(stringResource(R.string.export_2k_note)) }),
+            ) {
                 ExportResolutionEnum.entries.forEach { res ->
                     // v0.12.0: 2K only when the device encodes 1440p.
                     if (res != ExportResolutionEnum.P1440 || support.can2K) {
@@ -269,16 +272,14 @@ fun ExportScreen(
                         )
                     }
                 }
-                if (!support.can2K) {
-                    Text(
-                        stringResource(R.string.export_2k_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
 
-            OptionGroup(title = stringResource(R.string.export_fps)) {
+            // PR#34 (ponto 3): honest scope note — Media3 1.4.1 applies the
+            // frame rate to image-based items; video items keep their
+            // source's rate. No pretending.
+            OptionGroup(title = stringResource(R.string.export_fps), note = {
+                OptionNote(stringResource(R.string.export_fps_note))
+            }) {
                 ExportVideoOptions.Fps.entries.forEach { f ->
                     // 60 fps only when the device reaches it.
                     if (f != ExportVideoOptions.Fps.FPS60 || support.can60fps) {
@@ -289,14 +290,6 @@ fun ExportScreen(
                         )
                     }
                 }
-                // PR#34 (ponto 3): honest scope note — Media3 1.4.1 applies
-                // the frame rate to image-based items; video items keep
-                // their source's rate. No pretending.
-                Text(
-                    stringResource(R.string.export_fps_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
 
             OptionGroup(title = stringResource(R.string.export_bitrate)) {
@@ -309,7 +302,12 @@ fun ExportScreen(
                 }
             }
 
-            OptionGroup(title = stringResource(R.string.export_bitrate_mode)) {
+            // v0.12.3 (RONDA 6, PONTO 3): the two chips share the row; the
+            // note goes BELOW it (it used to be a third child of the row and
+            // squashed both chips).
+            OptionGroup(title = stringResource(R.string.export_bitrate_mode), note = {
+                OptionNote(stringResource(R.string.export_vbr_note))
+            }) {
                 ExportVideoOptions.BitrateMode.entries.forEach { m ->
                     ExportChip(
                         selected = mode == m,
@@ -318,14 +316,11 @@ fun ExportScreen(
                         modifier = Modifier.weight(1f),
                     )
                 }
-                Text(
-                    stringResource(R.string.export_vbr_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
 
-            OptionGroup(title = stringResource(R.string.export_codec)) {
+            OptionGroup(title = stringResource(R.string.export_codec), note = {
+                OptionNote(stringResource(R.string.export_codec_note))
+            }) {
                 support.codecs().forEach { c ->
                     ExportChip(
                         selected = codec == c,
@@ -333,11 +328,6 @@ fun ExportScreen(
                         label = c.label,
                     )
                 }
-                Text(
-                    stringResource(R.string.export_codec_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
 
             OutlinedTextField(
@@ -513,9 +503,24 @@ fun ExportScreen(
     }
 }
 
-/** A titled group of option chips (the mockup's «RESOLUÇÃO», etc.). */
+/**
+ * A titled group of option chips (the mockup's «RESOLUÇÃO», etc.).
+ *
+ * v0.12.3 (RONDA 6, PONTO 3 — «botões VBR/CBR esmagados: pôr a nota por
+ * baixo»): the group's note has its own slot BELOW the chips' row. Before,
+ * a note was one more child of the same Row as the chips — with two
+ * `weight(1f)` chips the note Text took the row's whole width and wrapped in
+ * a tall narrow column, squashing the VBR and CBR chips to their padding.
+ * The same held for the 2K / fps / codec notes (a tall column beside the
+ * chips); all of them now go through [note].
+ */
 @Composable
-private fun OptionGroup(title: String, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+private fun OptionGroup(
+    title: String,
+    /** Rendered BELOW the chips' row — null for groups without a note. */
+    note: (@Composable () -> Unit)? = null,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -534,7 +539,18 @@ private fun OptionGroup(title: String, content: @Composable androidx.compose.fou
         ) {
             content()
         }
+        note?.invoke()
     }
+}
+
+/** The small explanatory note of an option group (always below the chips). */
+@Composable
+private fun OptionNote(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /**
