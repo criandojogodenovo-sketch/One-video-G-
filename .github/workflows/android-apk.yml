@@ -15,8 +15,8 @@ permissions:
   contents: write
 
 env:
-  # v0.12.2 (RONDA 5): matches versionName 0.12.2 / versionCode 37 in app/build.gradle.kts.
-  APP_VERSION: "0.12.2"
+  # v0.12.3 (RONDA 6): matches versionName 0.12.3 / versionCode 38 in app/build.gradle.kts.
+  APP_VERSION: "0.12.3"
 
 jobs:
   release:
