@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -147,6 +149,18 @@ fun PosterSecondaryButton(
     minHeight: Dp = 48.dp,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    /**
+     * v0.12.3 (RONDA 6, PONTO 4 — «"Tentar novamente" (e outros
+     * PosterSecondaryButton em escuro) com texto invisível: corrigir a cor no
+     * componente»): the colour of the button's content. It is PROVIDED to the
+     * content as the LocalContentColor, so a plain `Text(...)` inside the
+     * button is legible on the dark shell. Before, the component left it to
+     * the caller and every caller wrote a bare `Text(stringResource(...))` —
+     * which falls back to Material's default content colour, BLACK, because
+     * the app paints its own vignette instead of using a Surface: black text
+     * on the near-black background.
+     */
+    contentColor: Color = MaterialTheme.colorScheme.onBackground,
     content: @Composable RowScope.() -> Unit,
 ) {
     val pressed by interactionSource.collectIsPressedAsState()
@@ -156,39 +170,43 @@ fun PosterSecondaryButton(
         label = "posterSecondaryDrop",
     )
     val shadowPx = with(LocalDensity.current) { shadowOffset.toPx() }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .graphicsLayer {
-                // v0.12.0 (chama): o mesmo assentar leve do primário —
-                // deslocamento + escala 0.98 na draw phase.
-                translationX = drop * shadowPx
-                translationY = drop * shadowPx
-                val scale = 1f - 0.02f * drop
-                scaleX = scale
-                scaleY = scale
-                alpha = if (enabled) 1f else 0.4f
-            }
-            .drawBehind {
-                for (rect in secondaryShadowRects(
-                    widthPx = size.width,
-                    heightPx = size.height,
-                    offsetPx = shadowPx,
-                )) {
-                    drawRect(
-                        color = PosterInk.copy(alpha = 0.55f * (1f - drop)),
-                        topLeft = rect.topLeft,
-                        size = rect.size,
-                    )
+    // v0.12.3 (PONTO 4): the content colour is the COMPONENT's job — a bare
+    // Text inside the button is legible on the dark shell (see contentColor).
+    CompositionLocalProvider(LocalContentColor provides contentColor) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = modifier
+                .graphicsLayer {
+                    // v0.12.0 (chama): o mesmo assentar leve do primário —
+                    // deslocamento + escala 0.98 na draw phase.
+                    translationX = drop * shadowPx
+                    translationY = drop * shadowPx
+                    val scale = 1f - 0.02f * drop
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = if (enabled) 1f else 0.4f
                 }
-            }
-            .background(container)
-            .border(outlineWidth, outlineColor)
-            .heightIn(min = minHeight)
-            .clickableNoRipple(interactionSource) { if (enabled) onClick() }
-            .padding(contentPadding),
-        content = content,
-    )
+                .drawBehind {
+                    for (rect in secondaryShadowRects(
+                        widthPx = size.width,
+                        heightPx = size.height,
+                        offsetPx = shadowPx,
+                    )) {
+                        drawRect(
+                            color = PosterInk.copy(alpha = 0.55f * (1f - drop)),
+                            topLeft = rect.topLeft,
+                            size = rect.size,
+                        )
+                    }
+                }
+                .background(container)
+                .border(outlineWidth, outlineColor)
+                .heightIn(min = minHeight)
+                .clickableNoRipple(interactionSource) { if (enabled) onClick() }
+                .padding(contentPadding),
+            content = content,
+        )
+    }
 }
 
 /** Um rectângulo (topLeft + size) da sombra em L do secundário. */
