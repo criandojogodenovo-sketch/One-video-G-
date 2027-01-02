@@ -95,6 +95,45 @@ object TimelineViewMath {
 
     fun barLabelVisible(barWidthDp: Float): Boolean = barWidthDp >= BAR_LABEL_MIN_DP
 
+    // ------------------------------------------------- real content width
+
+    /**
+     * v0.12.2 (RONDA 5, PONTO 1 — «VÍDEO ENCURTADO: em TimelineStrip o
+     * conteúdo fica limitado à largura do viewport»): the trailing space the
+     * timeline renders past its widest element (v0.3.0 — bars placed after
+     * the video end stay visible and draggable). One constant, consumed by
+     * the ruler, the video track, the audio/overlay lanes AND the tests.
+     */
+    const val TRAILING_SPACE_MS = 4_000L
+
+    /**
+     * v0.12.2 (RONDA 5, PONTO 1): the REAL width of the timeline content in
+     * device px — the widest element plus the trailing space, mapped by the
+     * SAME [TimelineScale] the ruler uses. This is the width every track
+     * row MUST measure: before this round the content Column was measured
+     * with the VIEWPORT's maximum width, and `Modifier.width(w)` honours
+     * the incoming constraints — so a 5-minute project (or any project at a
+     * high zoom) had its ruler, video track and lanes silently clamped to
+     * the phone's width: the video looked SHORTENED and nothing slid under
+     * the playhead. The strip now measures its content UNBOUNDED
+     * (`wrapContentWidth(unbounded = true)`) and panning moves the whole
+     * real width under the fixed-centre playhead.
+     *
+     * Pure — JVM-tested by TimelineContentWidthTest (30 s and 5 min at
+     * every zoom).
+     */
+    fun contentWidthPx(spanMs: Long, scale: TimelineScale): Float =
+        scale.timeToPx(spanMs + TRAILING_SPACE_MS)
+
+    /**
+     * v0.12.2 (PONTO 1): the width the OLD layout gave a child that asked
+     * for [wantedPx] inside a viewport of [viewportWidthPx] — the clamp the
+     * bug consisted of. Kept as the RED oracle of the tests: the real
+     * content width must equal [wantedPx] for EVERY viewport.
+     */
+    fun clampedToViewportPx(wantedPx: Float, viewportWidthPx: Float): Float =
+        wantedPx.coerceAtMost(viewportWidthPx)
+
     // ------------------------------------------------- fixed-cursor scrub
 
     /**

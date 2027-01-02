@@ -194,6 +194,7 @@
     <string name="export_resolution">Resolução</string>
     <string name="res_720">720p</string>
     <string name="res_1080">1080p</string>
+    <string name="res_2k">2K</string>
     <string name="export_quality">Qualidade</string>
     <string name="quality_low">Baixa</string>
     <string name="quality_medium">Média</string>
@@ -424,4 +425,60 @@
     <string name="style_preset_neon">Glow neon</string>
     <string name="style_note">Os estilos são cozidos no bitmap do overlay — a pré-visualização e a exportação renderizam exatamente os mesmos píxeis.</string>
     <string name="style_anim_note">Este texto tem animação de entrada — o estilo é ignorado enquanto a animação estiver ativa.</string>
+    <!-- v0.12.0 (chama) -->
+    <string name="flame_animations">Animações</string>
+    <string name="flame_animations_subtitle">Animação da chama do cartaz (frame estático quando desligada)</string>
+    <!-- v0.12.0 (chama): exportar -->
+    <string name="export_fps">FPS</string>
+    <string name="export_bitrate">Qualidade (bitrate)</string>
+    <string name="export_bitrate_mode">Modo de bitrate</string>
+    <string name="export_codec">Codec</string>
+    <string name="export_vbr_note">VBR: ficheiro menor · CBR: taxa constante</string>
+    <string name="export_codec_note">H.264: abre em tudo · H.265: ocupa menos</string>
+    <string name="export_2k_note">2K só aparece se o telemóvel suportar</string>
+    <string name="export_estimated_size">Tamanho estimado</string>
+    <string name="export_video">Exportar vídeo</string>
+    <string name="export_fps_note">O FPS aplica-se a composições de imagem; clipes de vídeo mantêm o FPS da fonte (Media3 1.4.1)</string>
+    <string name="export_hidden_layers_note">Camadas ocultas (olho) são só do PREVIEW — o ficheiro exportado mantém-nas. Reative para as ver.</string>
+    <!-- v0.12.2 (RONDA 5, PONTO 8): selector de letras + importação -->
+    <string name="font_picker_title">Tipo de letra</string>
+    <string name="font_search_hint">Pesquisar letras</string>
+    <string name="font_cat_all">Todas</string>
+    <string name="font_cat_favorites">Favoritos</string>
+    <string name="font_cat_system">Sistema</string>
+    <string name="font_cat_sans">Sans</string>
+    <string name="font_cat_serif">Serif</string>
+    <string name="font_cat_display">Destaque</string>
+    <string name="font_cat_handwriting">Manuscritas</string>
+    <string name="font_cat_other">Outras</string>
+    <string name="font_recentes">Recentes</string>
+    <string name="font_import">Importar letra (.ttf, .otf, .zip)</string>
+    <string name="font_import_hint">As letras são copiadas para a app. Licenças das letras incluídas em Acerca.</string>
+    <string name="font_import_ok">%d letra(s) importada(s)</string>
+    <string name="font_import_partial">%d importada(s), %d rejeitada(s): %s</string>
+    <string name="font_import_rejected">Nada importado: %s</string>
+    <string name="font_reject_not_font">não é uma letra .ttf/.otf</string>
+    <string name="font_reject_too_big">ficheiro demasiado grande</string>
+    <string name="font_reject_zip_empty">o zip não tem letras</string>
+    <string name="font_reject_too_many">demasiadas letras no zip</string>
+    <string name="font_reject_bad_path">caminho inválido no zip</string>
+    <string name="font_reject_corrupt">letra inválida ou corrompida</string>
+    <string name="font_delete">Apagar letra importada</string>
+    <string name="font_missing_warning">“%s” não está disponível — a usar a letra predefinida.</string>
+    <string name="font_licenses_title">Licenças das letras</string>
+    <!-- v0.12.2 (RONDA 5, PONTO 10): último export falhado guardado fora da rotação -->
+    <string name="export_failed_detail">Detalhe: %s</string>
+    <string name="export_failed_op">Registo %1$s — guardado em Diagnóstico (último export falhado).</string>
+    <!-- v0.12.3 (RONDA 6, PONTO 1): 720p/1080p/2K = o LADO MENOR; uma exportação baixada diz-lo; a causa real de uma falha. -->
+    <string name="export_size_downgraded">Este aparelho não consegue codificar %1$dp (%2$d×%3$d). A exportar a %4$dp (%5$d×%6$d).</string>
+    <string name="export_size_downgraded_done">Exportado a %1$dp em vez de %2$dp: o codificador deste aparelho não suporta %3$d×%4$d.</string>
+    <string name="error_verify_failed">O ficheiro exportado não ficou como pediste.</string>
+    <string name="error_copy_failed">Não foi possível guardar o ficheiro no local escolhido.</string>
+    <string name="export_verify_no_video">O ficheiro exportado não tem faixa de vídeo.</string>
+    <string name="export_verify_duration">A duração obtida foi de %1$.1f s; era esperado cerca de %2$.1f s.</string>
+    <string name="export_verify_res_mismatch">A resolução obtida tem o lado menor em %1$d px; foi pedida a %2$d px.</string>
+    <string name="export_verify_codec_mismatch">O codec obtido foi %1$s; foi pedido %2$s.</string>
+    <string name="export_verify_exception">Não foi possível analisar o ficheiro exportado (%1$s).</string>
+    <string name="diag_last_export_failure">Último export falhado: %1$s</string>
+    <string name="diag_copy_last_failure">Copiar último export falhado</string>
 </resources>

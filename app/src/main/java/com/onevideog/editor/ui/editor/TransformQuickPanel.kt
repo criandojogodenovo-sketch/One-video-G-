@@ -38,6 +38,7 @@ import com.onevideog.editor.R
 import com.onevideog.editor.data.OverlayKind
 import com.onevideog.editor.editor.EditorViewModel
 import kotlin.math.roundToInt
+import com.onevideog.editor.ui.theme.flameGlass
 
 /**
  * The contextual transform panel (v0.4.0, Etapa E1/E4): appears inline in the
@@ -52,6 +53,16 @@ import kotlin.math.roundToInt
  *  - Collapsed by default to a single title row (~34 dp) so it never
  *    permanently covers the preview element; the user expands on demand.
  *    Collapsed state resets per selection.
+ *  - v0.12.1 (RONDA 4, PONTO 9 — «seleccionar não pode encolher o
+ *    preview»): the panel OVERLAYS the stage's bottom edge (passed in via
+ *    its modifier) instead of stacking BELOW it — a selection appearing
+ *    can never re-measure/shrink the preview box.
+ *  - v0.12.2 (RONDA 5, PONTO 3 — «painel da camada fora do preview»): the
+ *    panel is BACK below the stage — in the capped, scrollable chrome
+ *    column (EditorScreen.chromeBelow), between the preview and the
+ *    transport bar — so it never COVERS the preview, while the chrome cap
+ *    ([com.onevideog.editor.editor.EditorLayout.chromeMaxHeightDp]) keeps
+ *    the stage at 40% of the window with or without the panel.
  *  - A locked layer shows WHY nothing can be edited instead of dead sliders
  *    (matching the sheet behaviour and the canvas bounds-only chrome).
  *  - Lives BELOW the preview and ABOVE the transport bar: it never intercepts
@@ -63,6 +74,7 @@ import kotlin.math.roundToInt
 internal fun TransformQuickPanel(
     viewModel: EditorViewModel,
     onOpenEditor: (Tool) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val state by viewModel.ui.collectAsState()
     val project = state.project ?: return
@@ -74,9 +86,10 @@ internal fun TransformQuickPanel(
     var expanded by remember(overlay.id) { mutableStateOf(false) }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
+            // v0.12.2 (RONDA 5, PONTO 6 — glass): painel translúcido.
+            .flameGlass()
             .padding(horizontal = 10.dp, vertical = 2.dp),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {

@@ -36,6 +36,20 @@ class SettingsRepository(context: Context) {
     val defaultResolution: StateFlow<ExportResolutionEnum> get() = _defaultResolution
 
     /**
+     * v0.12.0 («chama»): the flame ANIMATIONS toggle. ON by default; OFF
+     * renders the hero flame as the SAME shader's static frame (never
+     * removes the flame — only the animation).
+     */
+    private val _flameAnimations =
+        MutableStateFlow(prefs.getBoolean(KEY_FLAME_ANIMATIONS, true))
+    val flameAnimations: StateFlow<Boolean> get() = _flameAnimations
+
+    fun setFlameAnimations(value: Boolean) {
+        prefs.edit().putBoolean(KEY_FLAME_ANIMATIONS, value).apply()
+        _flameAnimations.value = value
+    }
+
+    /**
      * Temporary diagnostics (v0.2.3): mirrors [DiagnosticsLogger.enabled].
      * OFF by default; the toggle persists via the logger (same prefs file)
      * so the state is available before this repository is constructed.
@@ -65,6 +79,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_THEME = "theme"
         private const val KEY_LANGUAGE = "language"
         private const val KEY_EXPORT_RES = "export_resolution"
+        private const val KEY_FLAME_ANIMATIONS = "flame_animations"
 
         fun themeFromName(name: String?): ThemeMode =
             runCatching { ThemeMode.valueOf(name ?: "") }.getOrDefault(ThemeMode.DARK)
@@ -82,4 +97,7 @@ class SettingsRepository(context: Context) {
 enum class ExportResolutionEnum(val targetHeight: Int, val labelRes: Int) {
     P720(720, R.string.res_720),
     P1080(1080, R.string.res_1080),
+    // v0.12.0 (interface): 2K — the screen only OFFERS it when the device's
+    // encoder reaches 1440p (MediaCodecList gate in the export screen).
+    P1440(1440, R.string.res_2k),
 }

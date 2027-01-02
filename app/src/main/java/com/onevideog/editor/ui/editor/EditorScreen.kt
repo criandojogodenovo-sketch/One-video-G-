@@ -1,6 +1,7 @@
 package com.onevideog.editor.ui.editor
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -62,6 +63,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -72,9 +74,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.onevideog.editor.R
 import com.onevideog.editor.ui.common.OvgAlertDialog
 import com.onevideog.editor.ui.theme.PosterButton
-import com.onevideog.editor.ui.theme.PosterEditorVignette
+import com.onevideog.editor.ui.theme.LocalPosterVignette
 import com.onevideog.editor.ui.theme.PosterSecondaryButton
 import com.onevideog.editor.ui.theme.clickableNoRipple
+import com.onevideog.editor.ui.theme.flameGlass
 import com.onevideog.editor.editor.EditorViewModel
 import com.onevideog.editor.editor.PlaybackErrorPolicy
 import com.onevideog.editor.ui.home.formatDuration
@@ -100,6 +103,13 @@ fun EditorScreen(
     val state by viewModel.ui.collectAsState()
     val context = LocalContext.current
     var activeTool by remember { mutableStateOf<Tool?>(null) }
+    // v0.12.2 (RONDA 5, PONTO 9): when the current sheet was requested —
+    // every sheet open goes through [openTool] (SHEET_OPEN measures it).
+    var toolRequestedAt by remember { mutableStateOf(0L) }
+    fun openTool(tool: Tool) {
+        if (activeTool == null) toolRequestedAt = android.os.SystemClock.elapsedRealtime()
+        activeTool = tool
+    }
     // v0.11.0 (cartaz): a categoria aberta na barra de ferramentas
     // (Editar / Media / Áudio / Texto / Efeitos / Ajustar).
     var activeCategory by remember { mutableStateOf<ToolCategory?>(null) }
@@ -117,6 +127,27 @@ fun EditorScreen(
     // Navigating to the EXPORT screen is not an exit: that project is kept.
     BackHandler(enabled = project != null) {
         viewModel.exitAndCleanup(onBack)
+    }
+
+    // v0.12.1 (RONDA 4, PONTO 6 — «gravar ao sair para segundo plano»):
+    // ON_STOP saves IMMEDIATELY. The debounced 500 ms autosave may still be
+    // PENDING (the last edit's delay didn't elapse) — process death in the
+    // background would lose it. This observer watches the ACTIVITY
+    // lifecycle (not the composition), so it fires only when the app really
+    // goes to the background — never on in-app navigation (the NavHost
+    // leaves the screen composed-free while the activity stays RESUMED).
+    // The save is the crash-hardened [EditorViewModel.saveNow] (failure
+    // logged, the editor stays alive) and every save keeps the PREVIOUS
+    // generation as project.bak ([ProjectRepository]).
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                viewModel.saveNow()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val importLauncher = rememberLauncherForActivityResult(
@@ -221,7 +252,7 @@ fun EditorScreen(
         modifier = Modifier
             .fillMaxSize()
             // v0.11.0 (cartaz): editor escuro — radial #1D1B1A → #050505.
-            .background(PosterEditorVignette),
+            .background(LocalPosterVignette.current),
     ) {
         EditorTopBar(
             canUndo = state.canUndo,
@@ -251,6 +282,14 @@ fun EditorScreen(
         val stageContent: @Composable () -> Unit = {
             // v0.5.1: the preview stage (black background + overlay layer +
             // audio preview) exists for EVERY project — empty ones included.
+            // v0.12.2 (RONDA 5, PONTO 3 — «painel da camada fora do
+            // preview»): the stage box holds ONLY the preview. The layer
+            // panel used to OVERLAY its bottom edge (v0.12.1, so a
+            // selection could not shrink the preview); it now lives in the
+            // chrome BELOW the stage (see chromeBelow) — the preview is
+            // never covered, and the chrome cap (EditorLayout) keeps the
+            // stage at 40% of the window no matter what the chrome holds.
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             PreviewStage(viewModel = viewModel)
             if (project.clips.isEmpty() && project.overlays.isEmpty() && project.audioClips.isEmpty()) {
                 // Hint only — drawn over the black stage, not replacing it.
@@ -268,16 +307,17 @@ fun EditorScreen(
                     )
                 }
             }
+            }
         }
         val chromeBelow: @Composable () -> Unit = {
-            // v0.4.0 (Etapa E1/E4): contextual transform panel for the selected
-            // text/image layer. Inline (not modal) so the preview element stays
-            // visible and touchable; collapsed to one row until expanded; its
-            // commits go through the same updateOverlay path as the gizmos (one
-            // undo step per control) and never rebuild the player or effects.
+            // v0.12.2 (PONTO 3): the contextual layer panel — OUTSIDE the
+            // preview, between the stage and the transport bar. It only
+            // appears with a selection; the chrome column below is capped
+            // (EditorLayout.chromeMaxHeightDp) and scrolls, so the stage
+            // keeps its 40% even with the panel expanded.
             TransformQuickPanel(
                 viewModel = viewModel,
-                onOpenEditor = { activeTool = it },
+                onOpenEditor = { openTool(it) },
             )
 
             // Transport bar: play/pause + seek + project time, BELOW the canvas.
@@ -287,16 +327,17 @@ fun EditorScreen(
             TimelineStrip(
                 viewModel = viewModel,
                 onAddAudio = { audioLauncher.launch(arrayOf("audio/*")) },
-                onOpenTool = { activeTool = it },
+                onOpenTool = { openTool(it) },
                 onOpenTransition = { pair -> transitionPair = pair },
             )
 
+            // v0.12.2 (PONTO 3): ONE scrollable line instead of the 3×2 grid.
             CategoryBarRow(
                 onImport = {
                     importLauncher.launch(arrayOf("video/*"))
                 },
                 onCategory = { activeCategory = it },
-                onTool = { activeTool = it },
+                onTool = { openTool(it) },
             )
         }
 
@@ -340,10 +381,18 @@ fun EditorScreen(
             // exceeds the cap it scrolls internally — the same pattern the
             // compact branch already ships. Normal portrait (chrome ~ 420 dp
             // < cap ~ 590 dp) is layout-identical to v0.5.4.
+            // v0.12.2 (RONDA 5, PONTO 3 — «preview grande, pelo menos 40% da
+            // altura em retrato»): the cap is now the 40% rule itself
+            // ([EditorLayout.chromeMaxHeightDp] — window × 60% minus the top
+            // bar), was `window − 212 dp` (a 140 dp floor). With the compact
+            // chrome of this round (one-line tools, compact timeline, the
+            // layer panel inside the cap) the stage keeps ≥ 40% of the
+            // window on every portrait phone — proven by EditorLayoutTest.
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = windowMaxHeight - 212.dp)
+                    .heightIn(max = com.onevideog.editor.editor.EditorLayout
+                        .chromeMaxHeightDp(windowMaxHeight.value).dp)
                     .verticalScroll(rememberScrollState()),
             ) {
                 chromeBelow()
@@ -357,7 +406,8 @@ fun EditorScreen(
             tool = tool,
             viewModel = viewModel,
             onDismiss = { activeTool = null },
-            onOpenTool = { activeTool = it },
+            onOpenTool = { openTool(it) },
+            requestedAtMs = toolRequestedAt,
         )
     }
 
@@ -369,7 +419,7 @@ fun EditorScreen(
             onDismiss = { activeCategory = null },
             onTool = {
                 activeCategory = null
-                activeTool = it
+                openTool(it)
             },
             onImportVideo = {
                 activeCategory = null
@@ -613,10 +663,20 @@ internal val TOOLS_BY_CATEGORY: Map<ToolCategory, List<Tool>> = mapOf(
 )
 
 /**
- * Barra de categorias do cartaz: seis botões secundários (transparentes,
- * contorno 1dp), mono, scroll horizontal para ecrãs estreitos. Tocar abre a
- * folha da categoria com as funções reais.
+ * v0.12.0 (chama): as ferramentas passaram para DUAS FILAS de três — a
+ * grelha 3×2 do mockup (Editar | Media | Áudio // Texto | Efeitos |
+ * Ajustar). Botões quadrados 12dp, contorno #3A3533, label mono por baixo
+ * do ícone. Tocar abre a folha da categoria (as funções reais mantêm-se —
+ * a mapa TOOLS_BY_CATEGORY não muda).
+ *
+ * v0.12.2 (RONDA 5, PONTO 3 — «ferramentas numa linha com scroll»): UMA
+ * fila com scroll horizontal em vez da grelha 3×2 — a segunda fila custava
+ * ~70 dp de altura ao preview. Cada categoria mantém o seu botão
+ * ([CategoryTile], largura fixa [TOOL_TILE_DP]); a ordem é a canónica
+ * ([TOOL_CATEGORIES]); nenhuma ferramenta desaparece (ToolBarCoverageTest).
  */
+internal val TOOL_TILE_DP = 104f
+
 @Composable
 private fun CategoryBarRow(
     onImport: () -> Unit,
@@ -631,25 +691,46 @@ private fun CategoryBarRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TOOL_CATEGORIES.forEach { category ->
-            PosterSecondaryButton(
+            CategoryTile(
+                category = category,
+                modifier = Modifier.width(TOOL_TILE_DP.dp),
                 onClick = { onCategory(category) },
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                shadowOffset = 0.dp,
-            ) {
-                Icon(
-                    TOOL_CATEGORY_ICONS.getValue(category),
-                    contentDescription = stringResource(category.labelRes),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    stringResource(category.labelRes),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+            )
         }
+    }
+}
+
+/** Um botão quadrado da grelha — ícone + label mono, 12dp, contorno. */
+@Composable
+private fun CategoryTile(
+    category: ToolCategory,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            // v0.12.2 (RONDA 5, PONTO 6 — glass): botão translúcido com
+            // gradiente suave, borda clara fina e linha laranja no topo.
+            .flameGlass()
+            .clickableNoRipple(interaction, onClick)
+            .padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            TOOL_CATEGORY_ICONS.getValue(category),
+            contentDescription = stringResource(category.labelRes),
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            stringResource(category.labelRes).uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            letterSpacing = 1.2.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
     }
 }
 
@@ -667,9 +748,10 @@ private fun CategorySheet(
     onTool: (Tool) -> Unit,
     onImportVideo: () -> Unit,
 ) {
-    ModalBottomSheet(
+    // v0.12.2 (RONDA 5, PONTO 6 — glass): a folha comum translúcida (gradiente
+    // suave, borda clara fina, linha laranja no topo) — nunca desfoque.
+    com.onevideog.editor.ui.theme.FlameSheet(
         onDismissRequest = onDismiss,
-        shape = androidx.compose.ui.graphics.RectangleShape,
     ) {
         Column(
             modifier = Modifier

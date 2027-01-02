@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- v0.11.0 cartaz: o shell é claro (papel branco quente). Os ecrãs
-         escuros (editor/exportação) pintam as suas barras via
+    <!-- v0.12.0 (chama): a app é ESCURA por defeito — a janela (barras de
+         sistema antes do primeiro frame Compose) segue o fundo profundo do
+         tema escuro. As definições claras pintam as suas barras via
          SystemBarsColor no código Compose. -->
-    <color name="ovg_window_background">#FAF8F5</color>
+    <color name="ovg_window_background">#0A0909</color>
 </resources>

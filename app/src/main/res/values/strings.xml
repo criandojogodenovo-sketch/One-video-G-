@@ -194,6 +194,7 @@
     <string name="export_resolution">Resolution</string>
     <string name="res_720">720p</string>
     <string name="res_1080">1080p</string>
+    <string name="res_2k">2K</string>
     <string name="export_quality">Quality</string>
     <string name="quality_low">Low</string>
     <string name="quality_medium">Medium</string>
@@ -424,4 +425,60 @@
     <string name="style_preset_neon">Neon glow</string>
     <string name="style_note">Styles are baked into the overlay bitmap — the preview and the export render the exact same pixels.</string>
     <string name="style_anim_note">This text has an entrance animation — the style is ignored while the animation is on.</string>
+    <!-- v0.12.0 (chama) -->
+    <string name="flame_animations">Animations</string>
+    <string name="flame_animations_subtitle">Hero flame animation (static frame when off)</string>
+    <!-- v0.12.0 (chama): exportar -->
+    <string name="export_fps">FPS</string>
+    <string name="export_bitrate">Qualidade (bitrate)</string>
+    <string name="export_bitrate_mode">Modo de bitrate</string>
+    <string name="export_codec">Codec</string>
+    <string name="export_vbr_note">VBR: smaller file · CBR: constant rate</string>
+    <string name="export_codec_note">H.264 opens everywhere · H.265 takes less space</string>
+    <string name="export_2k_note">2K only appears if the device supports it</string>
+    <string name="export_estimated_size">Estimated size</string>
+    <string name="export_video">Export video</string>
+    <string name="export_fps_note">FPS applies to image-based compositions; video clips keep their source FPS (Media3 1.4.1)</string>
+    <string name="export_hidden_layers_note">Hidden layers (eye) are PREVIEW-only — the exported file keeps them. Unhide to exclude.</string>
+    <!-- v0.12.2 (RONDA 5, PONTO 8): font picker + import -->
+    <string name="font_picker_title">Font</string>
+    <string name="font_search_hint">Search fonts</string>
+    <string name="font_cat_all">All</string>
+    <string name="font_cat_favorites">Favourites</string>
+    <string name="font_cat_system">System</string>
+    <string name="font_cat_sans">Sans</string>
+    <string name="font_cat_serif">Serif</string>
+    <string name="font_cat_display">Display</string>
+    <string name="font_cat_handwriting">Handwriting</string>
+    <string name="font_cat_other">Other</string>
+    <string name="font_recentes">Recent</string>
+    <string name="font_import">Import font (.ttf, .otf, .zip)</string>
+    <string name="font_import_hint">Fonts are copied into the app. Bundled font licences are listed under About.</string>
+    <string name="font_import_ok">%d font(s) imported</string>
+    <string name="font_import_partial">%d imported, %d rejected: %s</string>
+    <string name="font_import_rejected">Nothing imported: %s</string>
+    <string name="font_reject_not_font">not a .ttf/.otf font</string>
+    <string name="font_reject_too_big">file too big</string>
+    <string name="font_reject_zip_empty">the zip has no fonts</string>
+    <string name="font_reject_too_many">too many fonts in the zip</string>
+    <string name="font_reject_bad_path">invalid path in the zip</string>
+    <string name="font_reject_corrupt">invalid or corrupt font</string>
+    <string name="font_delete">Delete imported font</string>
+    <string name="font_missing_warning">“%s” is not available — using the default font.</string>
+    <string name="font_licenses_title">Font licences</string>
+    <!-- v0.12.2 (RONDA 5, PONTO 10): last export failure kept outside the rotation -->
+    <string name="export_failed_detail">Detail: %s</string>
+    <string name="export_failed_op">Record %1$s — kept in Diagnostics (last export failure).</string>
+    <!-- v0.12.3 (RONDA 6, PONTO 1): 720p/1080p/2K = the SHORT side; a lowered export says so; the real cause of a failure. -->
+    <string name="export_size_downgraded">This device cannot encode %1$dp (%2$d×%3$d). Exporting at %4$dp (%5$d×%6$d) instead.</string>
+    <string name="export_size_downgraded_done">Exported at %1$dp instead of %2$dp: this device’s encoder does not support %3$d×%4$d.</string>
+    <string name="error_verify_failed">The exported file does not match what you asked for.</string>
+    <string name="error_copy_failed">The file could not be saved to the chosen location.</string>
+    <string name="export_verify_no_video">The exported file has no video track.</string>
+    <string name="export_verify_duration">The exported duration is %1$.1f s; about %2$.1f s was expected.</string>
+    <string name="export_verify_res_mismatch">The exported resolution has a %1$d px short side; %2$d px was requested.</string>
+    <string name="export_verify_codec_mismatch">The exported codec is %1$s; %2$s was requested.</string>
+    <string name="export_verify_exception">The exported file could not be inspected (%1$s).</string>
+    <string name="diag_last_export_failure">Last export failed: %1$s</string>
+    <string name="diag_copy_last_failure">Copy last export failure</string>
 </resources>

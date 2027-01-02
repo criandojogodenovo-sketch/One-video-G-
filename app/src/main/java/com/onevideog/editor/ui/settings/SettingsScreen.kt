@@ -34,14 +34,15 @@ import com.onevideog.editor.ui.common.OvgTopBar
  * persisted), default export resolution (pre-selected on the export screen),
  * about.
  *
- * v0.9.3: the whole screen uses the shared orange/graphite kit (section
- * cards + orange radio rows + orange chips) — no generic background, no
- * Material 3 default (purple) radios. The THEME section is gone: the app
- * identity is the dark glazed-orange canvas (OvgTheme is always dark), so a
- * light-theme selector would only promise something the identity cannot
- * deliver. Every setting here still has a real effect:
+ * v0.12.0 (chama): this was the app's ONLY LIGHT screen (the theme flipped
+ * to the paper scheme here). v0.12.2 (RONDA 5, PONTO 5 — «Definições em
+ * escuro, como o início»): it is DARK like every other screen — the same
+ * radial vignette and the same dark Material scheme (MainActivity
+ * PosterDark); the screen paints its background from LocalPosterVignette
+ * like Início/Projetos. Every setting has a real effect:
  *  - Language   -> AppCompatDelegate.setApplicationLocales (persisted)
  *  - Resolution -> initial selection on the Export screen
+ *  - Animações  -> the hero flame runs animated or freezes its static frame
  */
 @Composable
 fun SettingsScreen(
@@ -55,7 +56,9 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            // v0.12.2 (PONTO 5): o fundo segue o TEMA (a vinheta escura, como
+            // o Início) — era a cor sólida do esquema.
+            .background(com.onevideog.editor.ui.theme.LocalPosterVignette.current),
     ) {
         OvgTopBar(title = stringResource(R.string.settings), onBack = onBack)
         Column(
@@ -120,6 +123,23 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
+            }
+
+            // v0.12.0 (chama): ANIMAÇÕES — the flame's animation toggle
+            // (off = the SAME shader's static frame; the diagnostics and
+            // diagnostics data stay untouched).
+            Text(
+                stringResource(R.string.flame_animations),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            OvgSectionCard {
+                val flameAnimations by settings.flameAnimations.collectAsState()
+                com.onevideog.editor.ui.common.OvgSwitchRow(
+                    label = stringResource(R.string.flame_animations),
+                    subtitle = stringResource(R.string.flame_animations_subtitle),
+                    checked = flameAnimations,
+                ) { settings.setFlameAnimations(it) }
             }
 
             // Temporary diagnostics (v0.2.3): opt-in, on-device evidence

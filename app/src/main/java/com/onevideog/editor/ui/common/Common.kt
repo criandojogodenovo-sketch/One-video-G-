@@ -55,6 +55,7 @@ import androidx.compose.ui.window.Dialog
 import com.onevideog.editor.R
 import com.onevideog.editor.ui.theme.PosterInk
 import com.onevideog.editor.ui.theme.PosterButton
+import com.onevideog.editor.ui.theme.flameGlass
 
 /**
  * Kit comum "cartaz" (v0.11.0): cantos rectos, contornos finos, sombras
@@ -265,7 +266,12 @@ fun ConfirmDialog(
 
 // ------------------------------------------------------ kit partilhado
 
-/** Secção em painel: contorno 1dp, cantos rectos, sem preenchimento. */
+/**
+ * Secção em painel. v0.12.2 (RONDA 5, PONTO 6 — glass): painel TRANSLÚCIDO
+ * (gradiente suave #1D1B1A→#0A0909, borda clara fina 1dp, linha laranja no
+ * topo, cantos 12dp) — [flameGlass]; era um contorno 1dp sem preenchimento.
+ * Sem desfoque: só desenho.
+ */
 @Composable
 fun OvgSectionCard(
     modifier: Modifier = Modifier,
@@ -274,7 +280,7 @@ fun OvgSectionCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            .flameGlass()
             .padding(horizontal = 14.dp, vertical = 6.dp),
         content = content,
     )

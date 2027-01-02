@@ -117,6 +117,16 @@ object CompositionFactory {
         project: OvgProject,
         resolution: ExportResolutionEnum,
         workDir: File,
+        /** v0.12.0 (interface): the picked FPS — the image-base items' frame rate (24/30/60). */
+        outputFps: Int = 30,
+        /**
+         * v0.12.3 (RONDA 6, PONTO 1): the frame the device will REALLY encode
+         * (negotiated with the encoders by [ExportManager] — see
+         * [ExportFrame.negotiate]). Null = the frame the project asks for
+         * ([ExportFrame.requestedSize]: short side = the preset, every
+         * aspect).
+         */
+        outputSize: ExportConfig.OutputSize? = null,
     ): Plan {
         val videoDurationMs = ProjectMath.videoDurationMs(project.clips)
         // Planned duration = what the OUTPUT FILE will actually contain.
@@ -133,14 +143,17 @@ object CompositionFactory {
         // ---- video sequence (v0.7.0: from THE plan — planVideoSequence) ----
         // v0.5.9 (PONTO E): the OUTPUT frame px the composition Presentation
         // produces — the exact basis for the ANIM_TEXT_* boxPx evidence.
-        // Fixed aspects: the real even-rounded ExportConfig size; SOURCE:
-        // targetHeight x aspect (Presentation.createForHeight keeps aspect).
-        val aspect0 = project.aspectEnum
-        val fixedOutput = if (aspect0 == ProjectAspect.SOURCE) {
-            null
-        } else {
-            ExportConfig.outputSize(resolution, aspect0)
-        }
+        // v0.12.3 (RONDA 6, PONTO 1 — «o LADO MENOR, em todos os aspectos»):
+        // ONE output frame for every aspect, SOURCE included. Before, SOURCE
+        // used `Presentation.createForHeight(target)`: the HEIGHT fixed at
+        // the preset and the width derived from the clip — a 720×1600 clip
+        // at "1080p" came out 486×1080 and failed the export verification.
+        // The frame now has the preset as its SHORT side
+        // ([ExportFrame.requestedSize]: fixed aspects = ExportConfig.outputSize,
+        // SOURCE = the project's content aspect), or the size the device's
+        // encoders negotiated ([outputSize]).
+        val output = outputSize ?: ExportFrame.requestedSize(resolution, project)
+        val fixedOutput: ExportConfig.OutputSize? = output
         val clipsById = project.clips.associateBy { it.id }
         val videoItems = ImmutableList.builder<EditedMediaItem>()
         for (item in planVideoSequence(project)) {
@@ -148,12 +161,18 @@ object CompositionFactory {
             if (!item.ramped) {
                 // v0.6.0 whole-clip path (unchanged).
                 videoItems.add(
-                    buildClipItem(context, project, clip, item.clipStartMs, fixedOutput, resolution.targetHeight),
+                    buildClipItem(
+                        context, project, clip, item.clipStartMs, fixedOutput,
+                        resolution.targetHeight, outputFps,
+                    ),
                 )
             } else {
                 // v0.7.0 (K3): one constant-speed item per ramp segment.
                 videoItems.add(
-                    buildSegmentItem(context, project, clip, item, fixedOutput, resolution.targetHeight),
+                    buildSegmentItem(
+                        context, project, clip, item, fixedOutput,
+                        resolution.targetHeight, outputFps,
+                    ),
                 )
             }
         }
@@ -181,7 +200,7 @@ object CompositionFactory {
         // 16:9, fixed aspect -> the project ratio), so normalized overlay
         // positions are identical in preview and export (parity).
         if (project.clips.isEmpty() && plannedDurationMs > 0) {
-            val base = buildBlackBaseItem(context, project, plannedDurationMs, workDir, fixedOutput, resolution.targetHeight)
+            val base = buildBlackBaseItem(context, project, plannedDurationMs, workDir, fixedOutput, resolution.targetHeight, outputFps)
             if (base == null) {
                 // Without the base item the video sequence is EMPTY and the
                 // Transformer fails with an opaque composition error — record
@@ -211,19 +230,16 @@ object CompositionFactory {
 
         // ---- composition-level Presentation (resolution/aspect) ----
         val compositionEffects = mutableListOf<androidx.media3.common.Effect>()
-        val aspect = project.aspectEnum
-        if (aspect == ProjectAspect.SOURCE) {
-            compositionEffects.add(Presentation.createForHeight(resolution.targetHeight))
-        } else {
-            val size = ExportConfig.outputSize(resolution, aspect)
-            compositionEffects.add(
-                Presentation.createForWidthAndHeight(
-                    size.width,
-                    size.height,
-                    Presentation.LAYOUT_SCALE_TO_FIT,
-                ),
-            )
-        }
+        // v0.12.3 (PONTO 1): the SAME explicit frame for SOURCE and fixed
+        // aspects — never createForHeight again (it fixed the height, so a
+        // vertical clip's short side was its width).
+        compositionEffects.add(
+            Presentation.createForWidthAndHeight(
+                output.width,
+                output.height,
+                Presentation.LAYOUT_SCALE_TO_FIT,
+            ),
+        )
 
         val composition = Composition.Builder(sequences.build())
             .setEffects(Effects(emptyList(), compositionEffects))
@@ -249,12 +265,18 @@ object CompositionFactory {
         /** v0.5.9: fixed-aspect output size (null = SOURCE — derived below). */
         fixedOutput: ExportConfig.OutputSize?,
         targetHeight: Int,
+        /** v0.12.0 (interface): the picked FPS of the export screen. */
+        outputFps: Int = 30,
     ): EditedMediaItem? {
-        val aspect = when (val a = project.aspectEnum) {
-            ProjectAspect.SOURCE -> 16f / 9f
-            else -> a.ratio() ?: 16f / 9f
-        }
-        val blackPng = blackFrameFile(workDir, aspect) ?: return null
+        // v0.12.3 (RONDA 6, PONTO 1 — «incluindo a base preta»): the base is
+        // the OUTPUT frame itself — its aspect and, below, its exact pixel
+        // size. Before, the PNG was always generated at a 720 px short side
+        // and stretched by the composition Presentation (and SOURCE derived
+        // the frame from a bare targetHeight × aspect).
+        val aspect = fixedOutput
+            ?.let { it.width.toFloat() / it.height.toFloat() }
+            ?: (project.aspectEnum.ratio() ?: 16f / 9f)
+        val blackPng = blackFrameFile(workDir, fixedOutput, aspect, targetHeight) ?: return null
         // v0.5.7: windows over the PARENT overlays + one texture per animated
         // text overlay (texturesForOverlays) — same single-draw rule as the
         // per-clip path.
@@ -265,8 +287,9 @@ object CompositionFactory {
             clipStartMs = 0L,
         )
         // v0.5.9 (PONTO E): the frame px basis for the composite log.
-        val outW = fixedOutput?.width ?: Math.round(targetHeight * aspect)
-        val outH = fixedOutput?.height ?: targetHeight
+        // v0.12.3 (PONTO 1): the short side is the preset, SOURCE included.
+        val outW = fixedOutput?.width ?: ExportFrame.sizeFor(targetHeight, aspect).width
+        val outH = fixedOutput?.height ?: ExportFrame.sizeFor(targetHeight, aspect).height
         val overlayTextures = ClipEffectsFactory.texturesForOverlays(
             context,
             windows,
@@ -311,26 +334,33 @@ object CompositionFactory {
                 .build(),
         )
             .setDurationUs(durationUs)
-            .setFrameRate(30)
+            .setFrameRate(outputFps)
             .setEffects(Effects(emptyList(), videoEffects))
             .build()
     }
 
     /**
      * Writes (or reuses) the black PNG used as the no-video export base.
-     * Size: short side 720 px at [aspect] — above every export target height
-     * after the composition Presentation scales it, tiny in memory. The
-     * content never varies with duration, so one file per workDir.
+     * v0.12.3 (RONDA 6, PONTO 1 — «incluindo a base preta»): the PNG is the
+     * OUTPUT frame — [output]'s exact pixel size when the export negotiated
+     * one (short side = the preset), else the preset's short side at
+     * [aspect]. Before, it was always generated at a 720 px short side and
+     * scaled up by the composition Presentation (a 1080p/2K export started
+     * from a 720 px image). The content never varies with duration, so one
+     * file per size per workDir (the size is in the name — a stale file of
+     * another size is never reused).
      */
-    private fun blackFrameFile(workDir: File, aspect: Float): File? = runCatching {
-        val file = File(workDir, "black_base.png")
+    private fun blackFrameFile(
+        workDir: File,
+        output: ExportConfig.OutputSize?,
+        aspect: Float,
+        targetHeight: Int = 720,
+    ): File? = runCatching {
+        val size = output ?: ExportFrame.sizeFor(targetHeight, aspect)
+        val file = File(workDir, "black_base_${size.width}x${size.height}.png")
         if (!file.isFile || file.length() == 0L) {
-            val shortSide = 720
-            val (w, h) = if (aspect >= 1f) {
-                Math.round(shortSide * aspect).coerceAtLeast(2) to shortSide
-            } else {
-                shortSide to Math.round(shortSide / aspect).coerceAtLeast(2)
-            }
+            val w = size.width.coerceAtLeast(2)
+            val h = size.height.coerceAtLeast(2)
             val bitmap = android.graphics.Bitmap
                 .createBitmap(w, h, android.graphics.Bitmap.Config.RGB_565)
             bitmap.eraseColor(android.graphics.Color.BLACK)
@@ -350,6 +380,12 @@ object CompositionFactory {
         /** v0.5.9: fixed-aspect output size (null = SOURCE — derived below). */
         fixedOutput: ExportConfig.OutputSize?,
         targetHeight: Int,
+        /**
+         * v0.12.0/PR#34 (ponto 3): the picked FPS — carried on the item
+         * (meaningful for image-based items; Media3 1.4.1 documents it as
+         * IGNORED for video items, whose rate follows the source).
+         */
+        outputFps: Int = 30,
     ): EditedMediaItem {
         val mediaItem = MediaItem.Builder()
             .setUri(Uri.parse(clip.uri))
@@ -373,9 +409,11 @@ object CompositionFactory {
         // v0.5.9 (PONTO E): the frame px basis for the ANIM_TEXT_* log —
         // fixed aspect: the real even-rounded output size; SOURCE: the clip's
         // aspect at targetHeight (Presentation.createForHeight keeps aspect).
-        val outW = fixedOutput?.width
-            ?: Math.round(targetHeight * (clip.sourceAspect ?: 16f / 9f))
-        val outH = fixedOutput?.height ?: targetHeight
+        // v0.12.3 (PONTO 1): SOURCE too has the preset as its SHORT side.
+        val fallbackSize = fixedOutput
+            ?: ExportFrame.sizeFor(targetHeight, ExpandedOverlays.projectContentAspect(project))
+        val outW = fallbackSize.width
+        val outH = fallbackSize.height
         val videoEffects = ClipEffectsFactory.effectsFor(
             context = context,
             project = project,
@@ -387,6 +425,7 @@ object CompositionFactory {
         )
 
         return EditedMediaItem.Builder(mediaItem)
+            .setFrameRate(outputFps)
             .setEffects(Effects(audioProcessors, videoEffects))
             .build()
     }
@@ -407,6 +446,8 @@ object CompositionFactory {
         item: PlannedItem,
         fixedOutput: ExportConfig.OutputSize?,
         targetHeight: Int,
+        /** v0.12.0/PR#34 (ponto 3): the picked FPS (see [buildClipItem]). */
+        outputFps: Int = 30,
     ): EditedMediaItem {
         val mediaItem = MediaItem.Builder()
             .setUri(Uri.parse(clip.uri))
@@ -424,9 +465,11 @@ object CompositionFactory {
             audioProcessors.add(SonicAudioProcessor().apply { setSpeed(item.speed) })
         }
 
-        val outW = fixedOutput?.width
-            ?: Math.round(targetHeight * (clip.sourceAspect ?: 16f / 9f))
-        val outH = fixedOutput?.height ?: targetHeight
+        // v0.12.3 (PONTO 1): SOURCE too has the preset as its SHORT side.
+        val fallbackSize = fixedOutput
+            ?: ExportFrame.sizeFor(targetHeight, ExpandedOverlays.projectContentAspect(project))
+        val outW = fallbackSize.width
+        val outH = fallbackSize.height
         val segStartLocal = item.outputStartMs - item.clipStartMs
         val videoEffects = ClipEffectsFactory.effectsForSegment(
             context = context,
@@ -442,6 +485,7 @@ object CompositionFactory {
         )
 
         return EditedMediaItem.Builder(mediaItem)
+            .setFrameRate(outputFps)
             .setEffects(Effects(audioProcessors, videoEffects))
             .build()
     }

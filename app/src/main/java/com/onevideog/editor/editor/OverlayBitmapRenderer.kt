@@ -278,19 +278,19 @@ object OverlayBitmapRenderer {
         )
     }
 
-    /** Typeface for a [TextFontFamily] id. */
-    fun typefaceFor(familyId: String, bold: Boolean, italic: Boolean): Typeface {
-        val base = when (TextFontFamily.fromId(familyId)) {
-            TextFontFamily.SANS -> Typeface.DEFAULT
-            TextFontFamily.SERIF -> Typeface.SERIF
-            TextFontFamily.MONO -> Typeface.MONOSPACE
-            TextFontFamily.CONDENSED -> runCatching {
-                Typeface.create("sans-serif-condensed", Typeface.NORMAL)
-            }.getOrDefault(Typeface.DEFAULT)
-        }
-        val style = (if (bold) Typeface.BOLD else 0) or (if (italic) Typeface.ITALIC else 0)
-        return if (style == 0) base else Typeface.create(base, style)
-    }
+    /**
+     * Typeface for a family id.
+     *
+     * v0.12.2 (RONDA 5, PONTO 8): the ONE resolver for every id — the 4
+     * system families (the historical rule, verbatim in
+     * [FontTypefaces.systemTypeface]), the bundled `font:` families (loaded
+     * from their resource lazily) and the imported `import:` files. A
+     * missing font falls back to the default and is reported
+     * ([FontTypefaces.isMissing]). Preview and export both come through
+     * here — parity by construction.
+     */
+    fun typefaceFor(familyId: String, bold: Boolean, italic: Boolean): Typeface =
+        FontTypefaces.resolve(familyId, bold, italic).typeface
 
     /**
      * v0.5.9: THE ONE text measurer — the Paint every text-width measurement

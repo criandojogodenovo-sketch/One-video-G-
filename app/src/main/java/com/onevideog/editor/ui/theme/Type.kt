@@ -157,13 +157,16 @@ val OvgTypography = Typography(
     ),
 )
 
-/** Cantos rectos — TODO o sistema (componentes M3 incluídos). */
+/**
+ * Cantos v0.12.0 (mockup «chama»): 12dp em TODO o sistema (componentes M3
+ * incluídos — chips, campos, folhas, diálogos); 20dp fica reservado ao
+ * cartão herói do Início ([FlameHeroCard] usa RoundedCornerShape(20.dp)
+ * explicitamente).
+ */
 val OvgShapes = Shapes(
-    // CornerBasedShape é exigido pelo Shapes do M3; RoundedCornerShape(0.dp)
-    // é o canto recto canónico (visualmente idêntico a RectangleShape).
-    extraSmall = RoundedCornerShape(0.dp),
-    small = RoundedCornerShape(0.dp),
-    medium = RoundedCornerShape(0.dp),
-    large = RoundedCornerShape(0.dp),
-    extraLarge = RoundedCornerShape(0.dp),
+    extraSmall = RoundedCornerShape(12.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(12.dp),
+    extraLarge = RoundedCornerShape(20.dp),
 )

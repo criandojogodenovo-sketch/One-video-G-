@@ -65,9 +65,10 @@ fun TransitionSheet(
     val existing = project.transitions.firstOrNull {
         it.betweenClipIds.first == clipIdA && it.betweenClipIds.second == clipIdB
     }
-    ModalBottomSheet(
+    // v0.12.2 (RONDA 5, PONTO 6 — glass): a folha comum translúcida (gradiente
+    // suave, borda clara fina, linha laranja no topo) — nunca desfoque.
+    com.onevideog.editor.ui.theme.FlameSheet(
         onDismissRequest = onDismiss,
-        shape = androidx.compose.ui.graphics.RectangleShape,
     ) {
         Column(
             modifier = Modifier

@@ -14,72 +14,137 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 /**
- * Flame Editor — identidade "cartaz" (poster), aprovada pelo proprietário
- * (2026-12). Substitui o tema escuro grafite/laranja-glazed do DESIGN_SPEC_v1
- * original e qualquer trabalho F3·1 anterior.
+ * Flame Editor — identidade "chama" (v0.12.0), aprovada pelo proprietário
+ * (mockup anexo, ronda de INTERFACE). Substitui o tema cartaz v0.11.0.
  *
  * Duas atmosferas, UM sistema:
- *  - SHELL claro (Início, Projetos, Ajustes): papel branco quente com uma
- *    única vinheta suave (radial #FFFFFF centro 45% → #E9E2DE), texto preto
- *    #111010, secundário #4A453D, linhas #C9C3BF.
- *  - EDITOR escuro (editor, exportação): radial #1D1B1A → #050505, texto
- *    #FAF8F5, secundário #C9C3BF.
+ *  - ESCURO por defeito (Início, Projetos, Editor, Exportação): fundo
+ *    radial #1D1B1A → #0A0909, superfícies #1A1817, linhas #3A3533,
+ *    texto #FAF8F5, secundário #C9C3BF, destaque #F23A12.
+ *  - CLARO só nas DEFINIÇÕES: a página de definições mantém o papel claro
+ *    (leitura de texto longo, luz do dia) — papel #FAF8F5 com texto #111010
+ *    e as mesmas linhas quentes.
  *
- * O acento é o laranja avermelhado #F23A12 — SÓ em acção primária, estado
- * activo e playhead. Sobre laranja o texto é SEMPRE preto (#111010).
- * Laranja pequeno sobre fundo claro é proibido (contraste WCAG < 4.5:1 —
- * ver WcagContrastTest).
+ * O acento é o laranja avermelhado #F23A12 — acção primária, estado
+ * activo, playhead. Sobre laranja o texto é SEMPRE preto (#111010).
+ * Cantos 12dp em tudo; o cartão herói do Início usa 20dp (ver Type.kt —
+ * OvgShapes).
  */
-
 // ------------------------------------------------------------------ tokens
 
 /** Laranja avermelhado — o único acento. */
 val PosterOrange = Color(0xFFF23A12)
 
-/** Preto do cartaz — texto sobre claro, contornos e sombra sólida. */
+/** Preto — texto sobre laranja e sobre o claro. */
 val PosterInk = Color(0xFF111010)
 
-/** Branco quente — fundo claro e texto sobre escuro. */
+/** Branco quente — texto sobre escuro; papel do claro. */
 val PosterPaper = Color(0xFFFAF8F5)
 
 /** Texto secundário sobre claro. */
 val PosterTextSecondary = Color(0xFF4A453D)
 
-/** Linhas/hairlines (separadores de lista, contornos suaves). */
+/** Linhas do shell claro (hairlines suaves). */
 val PosterLine = Color(0xFFC9C3BF)
 
-/** Fim escuro da vinheta clara (bordas do shell). */
+/** Fim escuro da vinheta clara. */
 val PosterPaperEdge = Color(0xFFE9E2DE)
 
-/** Topo escuro do gradiente radial do editor. */
+/** Topo do gradiente radial do escuro. */
 val PosterEditorTop = Color(0xFF1D1B1A)
 
-/** Fundo profundo do editor. */
-val PosterEditorDeep = Color(0xFF050505)
+/** Fundo profundo do escuro (v0.12.0: #0A0909). */
+val PosterEditorDeep = Color(0xFF0A0909)
+
+/** Superfície dos cartões/painéis sobre o fundo escuro (v0.12.0). */
+val PosterSurface = Color(0xFF1A1817)
+
+/** Linhas/bordas sobre o fundo escuro (v0.12.0: #3A3533). */
+val PosterSurfaceLine = Color(0xFF3A3533)
 
 // ------------------------------------------------------------- backgrounds
 
-/**
- * Vinheta suave do shell claro: radial #FFFFFF (centro, até 45%) → #E9E2DE.
- * Uso: `Modifier.background(PosterPaperVignette)`.
- */
+/** Vinheta do escuro: radial #1D1B1A → #0A0909. */
+val PosterEditorVignette: Brush = Brush.radialGradient(
+    0.0f to PosterEditorTop,
+    1.0f to PosterEditorDeep,
+)
+
+/** Vinheta suave do claro (definições): radial #FFFFFF 45% → #E9E2DE. */
 val PosterPaperVignette: Brush = Brush.radialGradient(
     0.0f to Color(0xFFFFFFFF),
     0.45f to Color(0xFFFFFFFF),
     1.0f to PosterPaperEdge,
 )
 
-/** Vinheta do editor escuro: radial #1D1B1A → #050505. */
-val PosterEditorVignette: Brush = Brush.radialGradient(
-    0.0f to PosterEditorTop,
-    1.0f to PosterEditorDeep,
-)
+/**
+ * v0.12.1 (RONDA 4, PONTO 4 — «o fundo tem de seguir o tema»): the
+ * theme-following background vignette. The Início/Projetos shell was
+ * hard-wired to [PosterPaperVignette] — the LIGHT theme's paper — while
+ * the app theme is DARK (v0.12.0): the whole shell rendered as a
+ * near-white sheet under dark-theme text (#FAF8F5 on near-white —
+ * near-zero contrast) and under #0A0909 system bars. Every screen now
+ * reads its background brush from HERE: [OvgTheme] provides the DARK
+ * vignette when darkTheme, the PAPER one when light.
+ */
+val LocalPosterVignette = androidx.compose.runtime.staticCompositionLocalOf<Brush> {
+    PosterPaperVignette
+}
 
 // ------------------------------------------------------------------ schemes
 
 /**
- * Shell claro — TODOS os 36 slots Material 3 definidos (nada cai no baseline
- * roxo do M3). `internal` para o ThemeSchemeTest fixar a identidade.
+ * O esquema ESCURO (por defeito) — todos os slots Material 3 definidos.
+ * `internal` para o ThemeSchemeTest fixar a identidade.
+ */
+internal val PosterDarkScheme = darkColorScheme(
+    // Acento — laranja avermelhado; texto sobre laranja é PRETO.
+    primary = PosterOrange,
+    onPrimary = PosterInk,
+    primaryContainer = PosterOrange,
+    onPrimaryContainer = PosterInk,
+    inversePrimary = PosterOrange,
+    // Neutro quente escuro — secundário é o cinza quente.
+    secondary = PosterLine,
+    onSecondary = PosterInk,
+    secondaryContainer = PosterSurface,
+    onSecondaryContainer = PosterLine,
+    // Segundo acento — repete o laranja (não há segundo acento).
+    tertiary = PosterOrange,
+    onTertiary = PosterInk,
+    tertiaryContainer = Color(0xFF47231A),
+    onTertiaryContainer = Color(0xFFF6B5A8),
+    // Fundo profundo + texto branco quente.
+    background = PosterEditorDeep,
+    onBackground = PosterPaper,
+    surface = PosterSurface,
+    onSurface = PosterPaper,
+    surfaceVariant = PosterEditorTop,
+    onSurfaceVariant = PosterLine,
+    surfaceTint = PosterSurface,      // sem tint de elevação
+    surfaceDim = Color(0xFF0A0909),
+    surfaceBright = Color(0xFF2A2725),
+    surfaceContainerLowest = PosterEditorDeep,
+    surfaceContainerLow = Color(0xFF141312),
+    surfaceContainer = PosterSurface,
+    surfaceContainerHigh = Color(0xFF22201E),
+    surfaceContainerHighest = Color(0xFF2A2725),
+    inverseSurface = PosterPaper,
+    inverseOnSurface = PosterInk,
+    // Erro — claro sobre escuro.
+    error = Color(0xFFFFB4AB),
+    onError = Color(0xFF410002),
+    errorContainer = Color(0xFF93000A),
+    onErrorContainer = Color(0xFFFFDAD6),
+    // Contornos: linhas #3A3533; contorno forte = branco quente.
+    outline = PosterPaper,
+    outlineVariant = PosterSurfaceLine,
+    scrim = Color(0xCC000000),
+)
+
+/**
+ * O esquema CLARO (só definições) — todos os slots definidos, nada cai no
+ * baseline roxo do M3.
  */
 internal val PosterLightScheme = lightColorScheme(
     // Acento — laranja avermelhado; texto sobre laranja é PRETO.
@@ -93,7 +158,7 @@ internal val PosterLightScheme = lightColorScheme(
     onSecondary = PosterPaper,
     secondaryContainer = PosterPaperEdge,
     onSecondaryContainer = PosterInk,
-    // Segundo acento — repete o laranja (não há segundo acento no cartaz).
+    // Segundo acento — repete o laranja.
     tertiary = PosterOrange,
     onTertiary = PosterInk,
     tertiaryContainer = Color(0xFFFFD9CD),
@@ -115,7 +180,7 @@ internal val PosterLightScheme = lightColorScheme(
     surfaceContainerHighest = Color(0xFFEFEAE5),
     inverseSurface = PosterInk,
     inverseOnSurface = PosterPaper,
-    // Erro — vermelho escuro para contraste ≥ 4.5:1 com texto branco.
+    // Erro — vermelho escuro para contraste ≥ 4.5:1 com branco.
     error = Color(0xFFBA1A1A),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFFDAD6),
@@ -127,84 +192,34 @@ internal val PosterLightScheme = lightColorScheme(
 )
 
 /**
- * Editor escuro — radial #1D1B1A → #050505 com texto #FAF8F5 e secundário
- * #C9C3BF (aprovado nos prints do cartaz). 36/36 slots definidos.
- */
-internal val PosterDarkScheme = darkColorScheme(
-    // Acento — laranja avermelhado; texto sobre laranja é PRETO.
-    primary = PosterOrange,
-    onPrimary = PosterInk,
-    primaryContainer = PosterOrange,
-    onPrimaryContainer = PosterInk,
-    inversePrimary = PosterOrange,
-    // Neutro quente escuro.
-    secondary = PosterLine,
-    onSecondary = PosterInk,
-    secondaryContainer = Color(0xFF2A2725),
-    onSecondaryContainer = PosterLine,
-    // Segundo acento — laranja.
-    tertiary = PosterOrange,
-    onTertiary = PosterInk,
-    tertiaryContainer = Color(0xFF47231A),
-    onTertiaryContainer = Color(0xFFF6B5A8),
-    // Fundo profundo + texto branco quente.
-    background = PosterEditorDeep,
-    onBackground = PosterPaper,
-    surface = Color(0xFF141312),
-    onSurface = PosterPaper,
-    surfaceVariant = PosterEditorTop,
-    onSurfaceVariant = PosterLine,
-    surfaceTint = PosterEditorTop,      // sem tint de elevação
-    surfaceDim = Color(0xFF0A0909),
-    surfaceBright = Color(0xFF2A2725),
-    surfaceContainerLowest = PosterEditorDeep,
-    surfaceContainerLow = Color(0xFF0E0D0C),
-    surfaceContainer = Color(0xFF141312),
-    surfaceContainerHigh = PosterEditorTop,
-    surfaceContainerHighest = Color(0xFF272422),
-    inverseSurface = PosterPaper,
-    inverseOnSurface = PosterInk,
-    // Erro — claro sobre escuro.
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF410002),
-    errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6),
-    // Contornos: linhas claras; contorno forte = branco quente.
-    outline = PosterPaper,
-    outlineVariant = PosterLine,
-    scrim = Color(0xCC000000),
-)
-
-/**
- * Tema da app. `darkTheme = true` → editor escuro; `false` → shell claro.
- * Cada destino de navegação escolhe a sua atmosfera (home/settings claro,
- * editor/export escuro) — ver MainActivity.
+ * O tema da app. `darkTheme = true` (DEFECTO v0.12.0) — Início, Projetos,
+ * Editor e Exportação; `false` — apenas as Definições.
  */
 @Composable
 fun OvgTheme(
     darkTheme: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) PosterDarkScheme else PosterLightScheme,
-        typography = OvgTypography,
-        shapes = OvgShapes,
-        content = content,
-    )
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalPosterVignette provides if (darkTheme) PosterEditorVignette
+        else PosterPaperVignette,
+    ) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) PosterDarkScheme else PosterLightScheme,
+            typography = OvgTypography,
+            shapes = OvgShapes,
+            content = content,
+        )
+    }
 }
 
 /**
- * Barras de sistema por ecrã: o shell claro deixa as barras na cor do papel,
- * o editor/export escuras pintam-nas de #050505. Restaura a cor anterior ao
- * sair (navegação de volta ao shell).
+ * Barras de sistema por ecrã: o escuro pinta-nas de #0A0909, as definições
+ * claras na cor do papel. Restaura a cor anterior ao sair.
  *
- * v0.11.1 (BUG 1 — «barra de estado branca sobre branco»): a COR das barras
- * nunca foi suficiente — os ÍCONES/timestamp têm de ser ESCUROS numa barra
- * clara e claros numa escura, senão o tema AppCompat DayNight (sem
- * windowLightStatusBar) deixa ícones BRANCOS sobre o papel #FAF8F5 e a barra
- * parece vazia. A aparência segue a luminância da cor pedida (regra pura
- * [systemBarIconsAreDark], JVM-testada) e é restaurada no dispose — a cor
- * E os ícones voltam ao estado anterior ao ecrã.
+ * v0.11.1 (BUG 1): a COR nunca é suficiente — a APARIÊNCIA dos ícones
+ * segue a luminância ([systemBarIconsAreDark], JVM-testada): escura numa
+ * barra clara, clara numa escura.
  */
 @Composable
 fun SystemBarsColor(color: Color) {

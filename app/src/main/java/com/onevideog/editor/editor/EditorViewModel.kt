@@ -85,6 +85,12 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
          * list forever (nothing invalidated when the files arrived).
          */
         val thumbRevision: Int = 0,
+        /**
+         * v0.12.0 (interface): track names HIDDEN from the timeline (the
+         * eye button of each track header). Session-only view state — the
+         * PROJECT is never touched; an empty set shows every track.
+         */
+        val hiddenTracks: Set<String> = emptySet(),
     )
 
     private val _ui = MutableStateFlow(UiState())
@@ -149,6 +155,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     // region project lifecycle ------------------------------------------------
 
     fun open(projectId: String) {
+        // v0.12.1 (PONTO 5): a NEW editing session re-arms the exit gate.
+        exitGate.reset()
         if (_ui.value.project?.id == projectId) return
         viewModelScope.launch(Dispatchers.IO) {
             val loaded = repository.load(projectId)
@@ -191,6 +199,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun newProject(name: String, onCreated: (String) -> Unit) {
+        // v0.12.1 (PONTO 5): a NEW editing session re-arms the exit gate.
+        exitGate.reset()
         viewModelScope.launch(Dispatchers.IO) {
             val project = repository.create(name)
             stateGate.withLock { history.reset(project) }
@@ -241,6 +251,21 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
      * no project at all) — the user always returns to the list.
      */
     fun exitAndCleanup(onExit: () -> Unit) {
+        // v0.12.1 (RONDA 4, PONTO 5 — crash «Cannot transition entry that is
+        // not in the back stack»): the exit is ASYNCHRONOUS (IO save, then
+        // the pop) and the editor stays composed (BackHandler + back arrow
+        // live) during that window — a second back fired a SECOND pop
+        // against the entry the first pop was already removing. The gate
+        // admits exactly ONE exit per editing session; the re-open/new
+        // project calls re-arm it. The ignored duplicate is logged, never
+        // crashed.
+        if (!exitGate.tryBegin()) {
+            DiagnosticsLogger.w(
+                "editor", "EXIT_DOUBLE", null,
+                "duplicate exit request ignored (single-pop guarantee)",
+            )
+            return
+        }
         val project = _ui.value.project
         if (project == null) {
             onExit()
@@ -288,6 +313,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     fun importVideo(uri: Uri, displayName: String) {
         val projectId = _ui.value.project?.id ?: return
         val opId = OpRegistry.newOpId("vid")
+        // v0.12.2 (RONDA 5, PONTO 9): the import's duration (IMPORT_PERF).
+        val importT0 = android.os.SystemClock.elapsedRealtime()
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val persisted = importer.persistReadPermission(uri)
@@ -321,6 +348,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                         "clipId" to DiagSanitizer.fingerprint(clip.id),
                         "durationMs" to clip.sourceDurationMs.toString(),
                         "w" to clip.width.toString(), "h" to clip.height.toString(),
+                        "importMs" to (android.os.SystemClock.elapsedRealtime() - importT0).toString(),
                     ),
                 )
             } catch (e: MediaImporter.ImportException) {
@@ -1477,6 +1505,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     fun addAudioClip(uri: Uri, displayName: String) {
         val projectId = _ui.value.project?.id ?: return
         val opId = OpRegistry.newOpId("aud")
+        // v0.12.2 (PONTO 9): the import's duration.
+        val importT0 = android.os.SystemClock.elapsedRealtime()
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 if (!importer.isReadable(uri)) {
@@ -1518,6 +1548,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     MediaImporter.SUBSYSTEM, "AUDIO_IMPORT", opId,
                     "audio import completed (uuid, own row, selected)",
                     meta = listOf(
+                        "importMs" to (android.os.SystemClock.elapsedRealtime() - importT0).toString(),
                         "clipId" to DiagSanitizer.fingerprint(newId),
                         "durationMs" to meta.durationMs.toString(),
                         "persisted" to persisted.toString(),
@@ -1804,6 +1835,9 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 
     private var wasPlayingBeforeScrub = false
 
+    /** v0.12.1 (RONDA 4, PONTO 5): the single-exit guarantee of the editor. */
+    private val exitGate = com.onevideog.editor.editor.ExitOnceGate()
+
     /**
      * Start of a timeline scrub: the playhead now belongs to the user's
      * pointer. Playback pauses so the player cannot fight the drag; the
@@ -1938,6 +1972,24 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         ClipKind.VIDEO -> _ui.value.selectedClipId
         ClipKind.TEXT, ClipKind.IMAGE -> _ui.value.selectedOverlayId
         ClipKind.AUDIO -> _ui.value.selectedAudioClipId
+    }
+
+    /**
+     * v0.12.0 (interface): toggles a track's VISIBILITY in the timeline
+     * (the eye button of the track header). Session-only — the project's
+     * own visible/hidden flags are untouched (those remain in the LAYERS
+     * tool per overlay).
+     */
+    fun toggleTrackHidden(trackName: String) {
+        _ui.update {
+            it.copy(
+                hiddenTracks = if (trackName in it.hiddenTracks) {
+                    it.hiddenTracks - trackName
+                } else {
+                    it.hiddenTracks + trackName
+                },
+            )
+        }
     }
 
     fun setZoom(zoom: Float) {

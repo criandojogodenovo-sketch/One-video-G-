@@ -18,6 +18,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import androidx.compose.runtime.CompositionLocalProvider
 import com.onevideog.editor.data.LanguageMode
 import com.onevideog.editor.data.SettingsRepository
 import com.onevideog.editor.editor.EditorViewModel
@@ -34,11 +35,11 @@ import com.onevideog.editor.ui.theme.SystemBarsColor
  * Single-activity Compose app. Extends AppCompatActivity so that per-app
  * locales (AppCompatDelegate) work down to API 24 with autoStoreLocales.
  *
- * v0.11.0 (cartaz): duas atmosferas por destino — o SHELL (Início, Projetos,
- * Ajustes) é claro (papel #FAF8F5, vinheta suave); o EDITOR e a EXPORTAÇÃO
- * são escuros (radial #1D1B1A → #050505). O night mode do AppCompat fica em
- * NO para os recursos XML (fundo de janela) acompanharem o shell claro; os
- * ecrãs escuros pintam as barras de sistema através de [SystemBarsColor].
+ * v0.12.0 (chama): ESCURO por defeito — Início, Projetos, Editor e
+ * Exportação usam a vinheta escura (#1D1B1A → #0A0909); v0.12.2 (PONTO 5):
+ * as DEFINIÇÕES também (todos os ecrãs escuros). O night mode
+ * do AppCompat fica em NO (recursos XML claros onde a app é clara); os
+ * ecrãs pintam as barras de sistema através de [SystemBarsColor].
  */
 class MainActivity : AppCompatActivity() {
 
@@ -46,6 +47,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // v0.12.2 (RONDA 5, PONTO 9 — «travagens»): the activity mark and the
+        // frame-pacing monitor (FRAME_SLOW per screen, with/without animation).
+        com.onevideog.editor.diag.AppStartup.markActivity(android.os.SystemClock.elapsedRealtime())
+        com.onevideog.editor.diag.FramePacingMonitor.install(this)
         settings = SettingsRepository(this)
         applyLocale(settings.language.value)
 
@@ -55,10 +60,14 @@ class MainActivity : AppCompatActivity() {
                 // barras) seguem o papel; os ecrãs escuros pintam as suas.
                 AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
             }
-            OvgNavHost(
-                settings = settings,
-                applyLocale = { mode -> applyLocale(mode) },
-            )
+            CompositionLocalProvider(
+                LocalSettings provides settings,
+            ) {
+                OvgNavHost(
+                    settings = settings,
+                    applyLocale = { mode -> applyLocale(mode) },
+                )
+            }
         }
     }
 
@@ -79,22 +88,52 @@ val LocalSettings = staticCompositionLocalOf<SettingsRepository> {
     error("SettingsRepository not provided")
 }
 
-/** Atmosfera do shell: papel claro + barras de sistema claras. */
-@Composable
-private fun PosterShell(content: @Composable () -> Unit) {
-    OvgTheme(darkTheme = false) {
-        SystemBarsColor(color = PosterPaper)
-        content()
-    }
-}
-
-/** Atmosfera do editor: escuro + barras de sistema escuras. */
+/**
+ * v0.12.0: a atmosfera DEFAULT — escuro (Início, Projetos, Editor,
+ * Exportação) + barras de sistema escuras.
+ * v0.12.2 (PONTO 5): também as Definições — TODOS os ecrãs são escuros.
+ */
 @Composable
 private fun PosterDark(content: @Composable () -> Unit) {
     OvgTheme(darkTheme = true) {
         SystemBarsColor(color = PosterEditorDeep)
         content()
     }
+}
+
+/**
+ * v0.12.0: só as DEFINIÇÕES — papel claro + barras claras.
+ * v0.12.2 (PONTO 5): sem chamadores — as Definições passaram a escuras;
+ * mantém-se (nenhuma função desaparece) para uma eventual preferência de
+ * tema claro.
+ */
+@Composable
+private fun PosterLight(content: @Composable () -> Unit) {
+    OvgTheme(darkTheme = false) {
+        SystemBarsColor(color = PosterPaper)
+        content()
+    }
+}
+
+/**
+ * v0.12.1 (RONDA 4, PONTO 5 — crash «Cannot transition entry that is not
+ * in the back stack»): a back/pop that can never crash. A second pop
+ * arriving while the first pop's EXIT TRANSITION is still running (back
+ * gesture + top-bar back, predictive back re-dispatching during the
+ * pop-exit window) hit an entry the NavController had already taken off
+ * the back stack — IllegalStateException. The editor exit is now gated
+ * ONCE ([EditorViewModel.exitAndCleanup] — ExitOnceGate); this wrapper
+ * is the belt-and-braces layer for EVERY screen's back.
+ */
+private fun backSafely(navController: androidx.navigation.NavHostController) {
+    runCatching { navController.popBackStack() }
+        .onFailure {
+            com.onevideog.editor.diag.DiagnosticsLogger.w(
+                "nav", "BACK_POP", null,
+                "popBackStack rejected (entry already popping) — ignored",
+                throwable = it,
+            )
+        }
 }
 
 @Composable
@@ -104,6 +143,10 @@ private fun OvgNavHost(
 ) {
     val navController = rememberNavController()
     val editorViewModel: EditorViewModel = viewModel()
+    // v0.12.2 (PONTO 9): the monitor knows whether the flame animates.
+    androidx.compose.runtime.LaunchedEffect(settings) {
+        settings.flameAnimations.collect { com.onevideog.editor.diag.FramePacingMonitor.setAnimations(it) }
+    }
 
     // Transições suaves entre ecrãs — fade + slide curto, 200-350 ms,
     // amigas da GPU (sem shared-element, sem blur).
@@ -120,7 +163,8 @@ private fun OvgNavHost(
         popExitTransition = { fadeOut(tween(180)) + slideOutVertically(tween(220)) { it / 22 } },
     ) {
         composable("home") {
-            PosterShell {
+            androidx.compose.runtime.LaunchedEffect(Unit) { com.onevideog.editor.diag.FramePacingMonitor.setScreen("home") }
+            PosterDark {
                 ProjectsScreen(
                     onOpenProject = { id -> navController.navigate("editor/$id") },
                     onOpenSettings = { navController.navigate("settings") },
@@ -133,11 +177,12 @@ private fun OvgNavHost(
             arguments = listOf(navArgument("projectId") { }),
         ) { entry ->
             val projectId = entry.arguments?.getString("projectId").orEmpty()
+            androidx.compose.runtime.LaunchedEffect(Unit) { com.onevideog.editor.diag.FramePacingMonitor.setScreen("editor") }
             PosterDark {
                 EditorScreen(
                     projectId = projectId,
                     viewModel = editorViewModel,
-                    onBack = { navController.popBackStack() },
+                    onBack = { backSafely(navController) },
                     onExport = { id -> navController.navigate("export/$id") },
                 )
             }
@@ -147,22 +192,30 @@ private fun OvgNavHost(
             arguments = listOf(navArgument("projectId") { }),
         ) { entry ->
             val projectId = entry.arguments?.getString("projectId").orEmpty()
+            androidx.compose.runtime.LaunchedEffect(Unit) { com.onevideog.editor.diag.FramePacingMonitor.setScreen("export") }
             PosterDark {
                 ExportScreen(
                     projectId = projectId,
                     viewModel = editorViewModel,
                     settings = settings,
-                    onBack = { navController.popBackStack() },
+                    onBack = { backSafely(navController) },
                 )
             }
         }
         composable("settings") {
-            // v0.11.0: os Ajustes abrem a partir do Início — seguem o shell
-            // claro. (Chega ao shell claro no commit das definições.)
-            PosterShell {
+            androidx.compose.runtime.LaunchedEffect(Unit) { com.onevideog.editor.diag.FramePacingMonitor.setScreen("settings") }
+            // v0.12.0: as Definições eram o ÚNICO ecrã claro (leitura de
+            // texto longo, luz do dia) — todo o resto é escuro.
+            // v0.12.2 (RONDA 5, PONTO 5 — «Definições em escuro, como o
+            // início»): as Definições passam a ESCURAS como o Início/Projetos
+            // (vinheta radial #1D1B1A → #0A0909, texto #FAF8F5) — o salto
+            // claro→escuro ao abrir a página desaparece. O esquema claro
+            // ([PosterLightScheme]) mantém-se definido (nenhuma função
+            // desaparece); [PosterLight] fica sem chamadores.
+            PosterDark {
                 SettingsScreen(
                     settings = settings,
-                    onBack = { navController.popBackStack() },
+                    onBack = { backSafely(navController) },
                     onLocaleChanged = { mode -> applyLocale(mode) },
                 )
             }

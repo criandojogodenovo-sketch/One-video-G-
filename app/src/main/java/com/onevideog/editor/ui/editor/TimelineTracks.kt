@@ -87,6 +87,13 @@ internal fun AudioTrackRow(
     viewModel: EditorViewModel,
     onOpenTool: (Tool) -> Unit,
     videoEndMs: Long,
+    /**
+     * v0.12.2 (RONDA 5, PONTO 1): the row measures the timeline's REAL
+     * content width (TimelineViewMath.contentWidthPx) — the same width as
+     * the ruler, never the viewport's. `Dp.Unspecified` (legacy callers)
+     * keeps the old fill-max-width behaviour.
+     */
+    contentWidthDp: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified,
 ) {
     val view = LocalView.current
     var liveStart by remember(audioClip.id, audioClip.startMs) { mutableStateOf<Long?>(null) }
@@ -111,8 +118,20 @@ internal fun AudioTrackRow(
 
     Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .height(38.dp),
+            // v0.12.2 (PONTO 1): the real content width when given (the
+            // strip always gives it) — a bar placed far along the timeline
+            // stays inside its ROW, so it is drawn and touched where the
+            // ruler marks it.
+            .then(
+                if (contentWidthDp != androidx.compose.ui.unit.Dp.Unspecified) {
+                    Modifier.width(contentWidthDp)
+                } else {
+                    Modifier.fillMaxWidth()
+                },
+            )
+            // v0.12.1 (PONTO 3): the shared row height — the SOM header's
+            // per-lane height (TRACK_AUDIO_ROW_DP) is 1:1 with this row.
+            .height(TRACK_AUDIO_ROW_DP.dp),
     ) {
         Box(
             modifier = Modifier
@@ -245,6 +264,15 @@ internal fun AudioTrackRow(
             // v0.3.0: 24 dp targets; v0.11.1 (BUG 3): the width SHRINKS to fit
             // the bar — a narrow bar's handles never overlap each other or
             // the neighbours ([TimelineViewMath.barHandleWidthDp]).
+            // v0.12.1 (RONDA 4, PONTO 2 — «pegas de corte só reagem no clip
+            // já SELECCIONADO»): the handles exist ONLY on the SELECTED bar.
+            // They used to run their detectDragGestures unconditionally, so a
+            // drag that merely grazed the edge of an UNSELECTED bar started
+            // trimming it — shortening a clip the user never chose. Now the
+            // first tap selects (the body tap below), and an unselected-edge
+            // drag falls through to the TIMELINE PAN (fixed-cursor scrub) —
+            // an accidental drag can never shorten anything.
+            if (selected) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
@@ -331,37 +359,57 @@ internal fun AudioTrackRow(
                         .background(MaterialTheme.colorScheme.secondary),
                 )
             }
+            } // v0.12.1 (PONTO 2): end of the selected-gate around the handles
         }
     }
 }
-
-private const val MAX_LANES_DRAWN = 4
 
 /**
  * Overlay timeline lanes: deterministic [LanePacker] rows; overlapping
  * overlays each get their own lane. Every bar shows a type icon + name,
  * keyframe markers, supports select (tap), move (body drag) and trim
  * (left/right edge handles).
+ * v0.12.1 (RONDA 4, PONTO 3): each KIND packs its OWN lanes —
+ * [textOnly] picks the group (true = TEXT lanes, false = IMAGE lanes) so
+ * the TEX and IMA header labels sit on their own rows.
  */
 @Composable
 internal fun OverlayTrackLanes(
     scale: TimelineScale,
     viewModel: EditorViewModel,
     onOpenTool: (Tool) -> Unit,
+    /** v0.12.1 (PONTO 3): draw only the TEXT overlays (false = IMAGE ones). */
+    textOnly: Boolean = true,
+    /** PR#34 (ponto 5): true when the track is hidden — lanes stay DRAWN, dimmed. */
+    dimmed: Boolean = false,
+    /**
+     * v0.12.2 (RONDA 5, PONTO 1): the lane spans the timeline's REAL content
+     * width (same as the ruler). `Dp.Unspecified` keeps the legacy
+     * fill-max-width behaviour.
+     */
+    contentWidthDp: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified,
 ) {
     val state by viewModel.ui.collectAsState()
     val project = state.project ?: return
-    if (project.overlays.isEmpty()) return
+    val ofKind = project.overlays.filter { it.isText == textOnly }
+    if (ofKind.isEmpty()) return
     val videoEndMs = com.onevideog.editor.editor.ProjectMath.videoDurationMs(project.clips)
-    val assignments = remember(project.overlays) { LanePacker.pack(project.overlays) }
+    val assignments = remember(ofKind) { LanePacker.pack(ofKind) }
     val laneCount = (assignments.maxOfOrNull { it.lane } ?: -1) + 1
-    val visibleLanes = laneCount.coerceAtMost(MAX_LANES_DRAWN)
+    val visibleLanes = laneCount.coerceAtMost(LanePacker.MAX_LANES_DRAWN)
 
     for (lane in 0 until visibleLanes) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(30.dp),
+                // v0.12.2 (PONTO 1): real content width (see AudioTrackRow).
+                .then(
+                    if (contentWidthDp != androidx.compose.ui.unit.Dp.Unspecified) {
+                        Modifier.width(contentWidthDp)
+                    } else {
+                        Modifier.fillMaxWidth()
+                    },
+                )
+                .height(TRACK_OVERLAY_ROW_DP.dp),
         ) {
             assignments
                 .filter { it.lane == lane }
@@ -373,6 +421,8 @@ internal fun OverlayTrackLanes(
                         viewModel = viewModel,
                         onOpenTool = onOpenTool,
                         videoEndMs = videoEndMs,
+                        // PR#34: hidden track → dimmed bar (still visible/tappable).
+                        trackDimmed = dimmed,
                     )
                 }
         }
@@ -395,6 +445,8 @@ private fun OverlayBar(
     viewModel: EditorViewModel,
     onOpenTool: (Tool) -> Unit,
     videoEndMs: Long,
+    /** PR#34 (ponto 5): the TRACK is hidden — draw dimmed, never remove. */
+    trackDimmed: Boolean = false,
 ) {
     val view = LocalView.current
     var liveStart by remember(overlay.id, overlay.startMs) { mutableStateOf<Long?>(null) }
@@ -412,7 +464,7 @@ private fun OverlayBar(
     // and export share the rule) — draw it dimmed with a hint so the state
     // is visible and the bar can still be dragged back into range.
     val outsideVideo = videoEndMs > 0L && overlay.startMs >= videoEndMs
-    val dimmed = outsideVideo || !overlay.visible
+    val dimmed = outsideVideo || !overlay.visible || trackDimmed
 
     Box(
         modifier = Modifier
@@ -570,6 +622,11 @@ private fun OverlayBar(
         // Left edge trim handle (on top of the body).
         // v0.3.0: 24 dp targets; v0.11.1 (BUG 3): the width SHRINKS to fit
         // the bar ([TimelineViewMath.barHandleWidthDp]).
+        // v0.12.1 (RONDA 4, PONTO 2): the handles exist ONLY on the
+        // SELECTED bar (same rule as the video track's trim pegs) — an edge
+        // drag on an unselected bar falls through to the TIMELINE PAN and
+        // can never trim it by accident. The first tap selects.
+        if (selected) {
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
@@ -645,6 +702,7 @@ private fun OverlayBar(
                     .background(MaterialTheme.colorScheme.primary),
             )
         }
+        } // v0.12.1 (PONTO 2): end of the selected-gate around the handles
         // v0.9.3: live duration chip while trimming (the SAME language as
         // the video track's pegs).
         if ((liveStart != null || liveEnd != null) && endMs > startMs) {
