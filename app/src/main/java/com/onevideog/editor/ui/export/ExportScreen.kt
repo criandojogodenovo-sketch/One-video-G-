@@ -69,7 +69,13 @@ internal fun exportFailureText(failure: ExportManager.Failure?): String = when (
     ExportManager.Failure.DECODING -> stringResource(R.string.error_decoding)
     ExportManager.Failure.MUXING -> stringResource(R.string.error_muxing)
     ExportManager.Failure.EXPORT_ERROR -> stringResource(R.string.error_export_failed)
-    ExportManager.Failure.COPY_ERROR -> stringResource(R.string.error_file_unreadable)
+    // v0.12.3 (RONDA 6, PONTO 1 — «a mensagem de erro tem de dizer a causa
+    // real»): a COPY failure is a WRITE failure (it used to read «não foi
+    // possível ler o ficheiro»), and a verification failure has its own
+    // category — [ExportManager.Failure.VERIFY_FAILED] carries the
+    // localized cause (resolution, codec, duration…) as its detail.
+    ExportManager.Failure.COPY_ERROR -> stringResource(R.string.error_copy_failed)
+    ExportManager.Failure.VERIFY_FAILED -> stringResource(R.string.error_verify_failed)
     ExportManager.Failure.VALIDATION_FAILED -> stringResource(R.string.error_no_video)
     null, ExportManager.Failure.GENERIC -> stringResource(R.string.error_generic)
 }
@@ -384,6 +390,15 @@ fun ExportScreen(
                         stringResource(R.string.export_running, s.progressPercent),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
+                    // v0.12.3 (RONDA 6, PONTO 1 — «baixar com aviso claro»):
+                    // the encoders could not do the requested frame.
+                    s.note?.let { note ->
+                        Text(
+                            note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     LinearProgressIndicator(
                         progress = { s.progressPercent / 100f },
                         modifier = Modifier.fillMaxWidth(),
@@ -416,6 +431,14 @@ fun ExportScreen(
                         stringResource(R.string.export_done_body),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
+                    // v0.12.3 (PONTO 1): the export was lowered — say so.
+                    s.note?.let { note ->
+                        Text(
+                            note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                     PosterSecondaryButton(onClick = { ExportBus.reset() }) {
                         Text(stringResource(R.string.close))
                     }

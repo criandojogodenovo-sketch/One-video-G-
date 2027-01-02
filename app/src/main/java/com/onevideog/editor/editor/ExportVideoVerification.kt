@@ -46,6 +46,15 @@ object ExportVideoVerification {
         val warnings: List<String>,
         /** The one-line detail for diagnostics. */
         val detail: String,
+        /**
+         * v0.12.3 (RONDA 6, PONTO 1 — «a mensagem de erro tem de dizer a
+         * causa real»): the facts behind a resolution mismatch, for the
+         * user-facing message — the file's rotation-aware short side and
+         * the expected one. Null when the resolution matched.
+         */
+        val resolutionMismatch: Pair<Int, Int>? = null,
+        /** v0.12.3: the file's codec and the requested one when they differ. Null when they matched. */
+        val codecMismatch: Pair<String, String>? = null,
     )
 
     /** The file's short side, rotation-aware (portrait files swap w/h). */
@@ -127,7 +136,13 @@ object ExportVideoVerification {
             if (warnings.isNotEmpty()) append(" WARN: ${warnings.joinToString("; ")}")
             if (problems.isNotEmpty()) append(" FAIL: ${problems.joinToString("; ")}")
         }
-        return Verdict(ok = ok, warnings = warnings, detail = detail)
+        return Verdict(
+            ok = ok,
+            warnings = warnings,
+            detail = detail,
+            resolutionMismatch = if (resOk) null else realShort to requestedHeight,
+            codecMismatch = if (codecOk) null else facts.trackCodec to requestedCodecMime,
+        )
     }
 
     /**

@@ -469,6 +469,16 @@
     <!-- v0.12.2 (RONDA 5, PONTO 10): último export falhado guardado fora da rotação -->
     <string name="export_failed_detail">Detalhe: %s</string>
     <string name="export_failed_op">Registo %1$s — guardado em Diagnóstico (último export falhado).</string>
+    <!-- v0.12.3 (RONDA 6, PONTO 1): 720p/1080p/2K = o LADO MENOR; uma exportação baixada diz-lo; a causa real de uma falha. -->
+    <string name="export_size_downgraded">Este aparelho não consegue codificar %1$dp (%2$d×%3$d). A exportar a %4$dp (%5$d×%6$d).</string>
+    <string name="export_size_downgraded_done">Exportado a %1$dp em vez de %2$dp: o codificador deste aparelho não suporta %3$d×%4$d.</string>
+    <string name="error_verify_failed">O ficheiro exportado não ficou como pediste.</string>
+    <string name="error_copy_failed">Não foi possível guardar o ficheiro no local escolhido.</string>
+    <string name="export_verify_no_video">O ficheiro exportado não tem faixa de vídeo.</string>
+    <string name="export_verify_duration">A duração obtida foi de %1$.1f s; era esperado cerca de %2$.1f s.</string>
+    <string name="export_verify_res_mismatch">A resolução obtida tem o lado menor em %1$d px; foi pedida a %2$d px.</string>
+    <string name="export_verify_codec_mismatch">O codec obtido foi %1$s; foi pedido %2$s.</string>
+    <string name="export_verify_exception">Não foi possível analisar o ficheiro exportado (%1$s).</string>
     <string name="diag_last_export_failure">Último export falhado: %1$s</string>
     <string name="diag_copy_last_failure">Copiar último export falhado</string>
 </resources>

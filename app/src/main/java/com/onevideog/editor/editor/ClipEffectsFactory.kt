@@ -515,9 +515,14 @@ object ClipEffectPlan {
         // "small with wide letter gaps" — the glyph height shrank while the
         // planned horizontal positions stayed). SOURCE projects keep the
         // clip's aspect (ratio() is null there — unchanged behaviour).
-        frameAspect = project.aspectEnum.ratio()
-            ?: clip.sourceAspect
-            ?: 16f / 9f,
+        // v0.12.3 (RONDA 6, PONTO 1): SOURCE now has ONE output frame for the
+        // whole export ([ExportFrame.requestedSize] — the project's content
+        // aspect, the preview's rule: project ratio, else the first clip's
+        // aspect, else 16:9). The overlays are laid out on THAT frame, like
+        // the fixed aspects always were — what is laid out is what is drawn
+        // (Media3 1.4.1 keeps the encoder surface at the first frame's size,
+        // so per-clip frames were never really possible in one export).
+        frameAspect = ExpandedOverlays.projectContentAspect(project),
         clipStartMs = clipStartMs,
     )
 

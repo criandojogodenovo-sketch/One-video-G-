@@ -15,6 +15,7 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.TransformationRequest
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
+import com.onevideog.editor.R
 import com.onevideog.editor.data.ExportResolutionEnum
 import com.onevideog.editor.data.OvgProject
 import com.onevideog.editor.editor.ExportConfig.Quality
@@ -90,14 +91,29 @@ class ExportManager(
         COPY_ERROR,
         VALIDATION_FAILED,
         GENERIC,
+        /**
+         * v0.12.3 (RONDA 6, PONTO 1 — «a mensagem de erro tem de dizer a
+         * causa real»): the exported file does not match what was asked
+         * (resolution, codec, no video track, implausible duration). Before,
+         * this was reported as [COPY_ERROR] — the user read «não foi possível
+         * ler o ficheiro» for a file the app had just encoded correctly at
+         * another size.
+         */
+        VERIFY_FAILED,
     }
 
     sealed interface State {
         data object Idle : State
         data object Queued : State
-        data class Running(val progressPercent: Int) : State
+        /**
+         * v0.12.3 (PONTO 1): [note] is the user-facing size notice — set when
+         * the device's encoders cannot do the requested frame and the export
+         * was lowered («a exportar a 720p…»), null otherwise.
+         */
+        data class Running(val progressPercent: Int, val note: String? = null) : State
         data object Finalizing : State
-        data class Done(val outputUri: Uri, val durationMs: Long) : State
+        /** v0.12.3 (PONTO 1): [note] = the size notice when the export was lowered. */
+        data class Done(val outputUri: Uri, val durationMs: Long, val note: String? = null) : State
         data class Failed(val failure: Failure, val detail: String? = null) : State
         data object Cancelled : State
     }
@@ -114,6 +130,13 @@ class ExportManager(
     private var completion: CompletableDeferred<Boolean>? = null
     /** Latest technical detail for diagnostics/UI (single-writer coroutine). */
     private var pendingDetail: String? = null
+    /**
+     * v0.12.3 (RONDA 6, PONTO 1): the user-facing cause when the exported
+     * file fails verification (localized; null = no verification failure).
+     */
+    private var verifyCause: String? = null
+    /** v0.12.3 (PONTO 1): the negotiated output frame of the current export. */
+    private var sizePlan: ExportFrame.Negotiated? = null
 
     /** Correlation handle for the current export (null when idle). */
     private var op: ExportOp? = null
@@ -246,6 +269,7 @@ class ExportManager(
         val durationMs = ProjectMath.projectDurationMs(project)
 
         cancelled = false
+        verifyCause = null
         exportStartedMs = System.currentTimeMillis()
         exportOp.transition(ExportOp.Stages.SERVICE_START)
         emit(State.Queued)
@@ -293,9 +317,23 @@ class ExportManager(
                 gate.end()
                 return@launch
             }
+            // v0.12.3 (RONDA 6, PONTO 1 — «"720p/1080p/2K" passa a significar
+            // o LADO MENOR … se o encoder não suportar o tamanho, baixar com
+            // aviso claro, sem falhar»): the frame the device will REALLY
+            // encode is decided BEFORE anything is built — the requested
+            // frame has the preset as its short side (ExportFrame
+            // .requestedSize, every aspect); the encoders answer through
+            // Media3's own utilities (ExportEncoderProbe) and the pure
+            // negotiation (ExportFrame.negotiate) applies Media3's fallback
+            // rule. The composition, the black base, the text boxPx and the
+            // verification all use THIS size — a lowered export succeeds and
+            // says so ([sizeNote]) instead of failing after encoding.
+            val negotiated = negotiateSize(project, resolution, quality, videoOptions, exportOp)
+            sizePlan = negotiated
+            val sizeNote = sizeNote(negotiated)
             var plan: CompositionFactory.Plan? = null
             try {
-                emit(State.Running(0))
+                emit(State.Running(0, sizeNote))
                 val planStarted = System.currentTimeMillis()
                 plan = withContext(Dispatchers.Default) {
                     DiagContext.withOp(exportOp.opId) {
@@ -304,6 +342,7 @@ class ExportManager(
                             // v0.12.0 (interface): the picked FPS (the image
                             // base items; video items follow their source).
                             videoOptions?.fps?.fps ?: 30,
+                            outputSize = negotiated.actual,
                         )
                     }
                 }
@@ -367,8 +406,15 @@ class ExportManager(
                         )
                         DiagnosticsLogger.markExportLive(exportOp.opId, "FINALIZING")
                         val verifyStarted = System.currentTimeMillis()
+                        // v0.12.3 (PONTO 1): the verification expects the
+                        // NEGOTIATED short side — never the preset the device
+                        // could not encode.
+                        verifyCause = null
                         val verified = withContext(Dispatchers.IO) {
-                            verifyPlayable(tempFile, durationMs, videoOptions) &&
+                            verifyPlayable(
+                                tempFile, durationMs, videoOptions,
+                                expectedShortSide = negotiated.actualShortSide,
+                            ) &&
                                 copyToDestination(tempFile, destinationUri)
                         }
                         tempFile.delete()
@@ -401,28 +447,42 @@ class ExportManager(
                                 exportOp.opId,
                                 "state=SUCCESS durationMs=$durationMs outputBytes=$outSize",
                             )
-                            emit(State.Done(destinationUri, durationMs))
+                            emit(State.Done(destinationUri, durationMs, sizeDoneNote(negotiated)))
                         } else {
+                            // v0.12.3 (PONTO 1 — «a mensagem de erro tem de
+                            // dizer a causa real»): a verification failure and
+                            // a copy failure are DIFFERENT causes. The first
+                            // used to be reported as COPY_ERROR («não foi
+                            // possível ler o ficheiro») with the technical
+                            // line as the only hint.
+                            val verifyFailed = verifyCause
+                            val failure = if (verifyFailed != null) Failure.VERIFY_FAILED else Failure.COPY_ERROR
+                            val detail = verifyFailed ?: pendingDetail
                             writeDiagnostics(
-                                phase = "verify_or_copy",
-                                failure = Failure.COPY_ERROR,
+                                phase = if (verifyFailed != null) "verify" else "copy",
+                                failure = failure,
                                 detail = pendingDetail,
                                 durationMs = durationMs,
                                 resolution = resolution,
                                 quality = quality,
                             )
-                            exportOp.fail(Failure.COPY_ERROR.name, pendingDetail)
+                            exportOp.fail(failure.name, detail)
                             DiagnosticsLogger.e(
                                 "export", ExportOp.Stages.FINALIZE, exportOp.opId,
-                                "output verify/copy FAILED", null,
-                                listOf("detail" to (pendingDetail ?: "-")),
+                                if (verifyFailed != null) "output verification FAILED" else "output copy FAILED",
+                                null,
+                                listOf(
+                                    "detail" to (pendingDetail ?: "-"),
+                                    "cause" to (verifyFailed ?: "-"),
+                                    "expectedShortSide" to negotiated.actualShortSide.toString(),
+                                ),
                             )
                             DiagnosticsLogger.clearExportMarker()
                             DiagnosticsLogger.noteExportState(
                                 exportOp.opId,
-                                "state=FAILED stage=FINALIZE cat=COPY_ERROR detail=${pendingDetail ?: "-"}",
+                                "state=FAILED stage=FINALIZE cat=${failure.name} detail=${detail ?: "-"}",
                             )
-                            emit(State.Failed(Failure.COPY_ERROR, pendingDetail))
+                            emit(State.Failed(failure, detail))
                         }
                     }
                 }
@@ -502,6 +562,83 @@ class ExportManager(
         }
     }
 
+    // ---------------------------------------------------- v0.12.3 output frame
+
+    /**
+     * v0.12.3 (RONDA 6, PONTO 1): the frame this device will REALLY encode for
+     * the request — the preset as the SHORT side ([ExportFrame.requestedSize],
+     * every aspect), lowered only when no encoder can do it
+     * ([ExportFrame.negotiate] over [ExportEncoderProbe]'s answers, Media3's
+     * own fallback rule). When the device cannot answer the probe at all the
+     * request is kept and the Transformer reports the real cause.
+     */
+    private fun negotiateSize(
+        project: OvgProject,
+        resolution: ExportResolutionEnum,
+        quality: Quality,
+        videoOptions: VideoOptions?,
+        exportOp: ExportOp,
+    ): ExportFrame.Negotiated {
+        val requested = ExportFrame.requestedSize(resolution, project)
+        val mime = videoOptions?.codec?.mime ?: MimeTypes.VIDEO_H264
+        val bitrateBps = videoOptions?.bitrate?.bps ?: ExportConfig.videoBitrate(resolution, quality)
+        val bitrateMode = if (videoOptions?.mode == ExportVideoOptions.BitrateMode.CBR) {
+            ExportEncoderProbe.BITRATE_MODE_CBR
+        } else {
+            ExportEncoderProbe.BITRATE_MODE_VBR
+        }
+        val candidates = ExportEncoderProbe.candidates(mime, bitrateBps, bitrateMode, requested)
+        val negotiated = ExportFrame.negotiate(requested, candidates.orEmpty())
+            ?: ExportFrame.Negotiated(requested = requested, actual = requested, encoder = null)
+        DiagnosticsLogger.i(
+            "export", "EXPORT_SIZE", exportOp.opId,
+            if (negotiated.downgraded) {
+                "output frame LOWERED to what the encoders support (the user is told)"
+            } else {
+                "output frame"
+            },
+            meta = listOf(
+                "requested" to "${requested.width}x${requested.height}",
+                "actual" to "${negotiated.actual.width}x${negotiated.actual.height}",
+                "requestedShortSide" to negotiated.requestedShortSide.toString(),
+                "actualShortSide" to negotiated.actualShortSide.toString(),
+                "downgraded" to negotiated.downgraded.toString(),
+                "encoder" to (negotiated.encoder ?: "unknown"),
+                "probe" to if (candidates == null) "unavailable" else "ok",
+                "aspect" to project.aspectEnum.name,
+            ),
+        )
+        return negotiated
+    }
+
+    /** v0.12.3 (PONTO 1): the user-facing notice of a lowered export, or null. */
+    private fun sizeNote(negotiated: ExportFrame.Negotiated?): String? {
+        val n = negotiated ?: return null
+        if (!n.downgraded) return null
+        return context.getString(
+            R.string.export_size_downgraded,
+            n.requestedShortSide,
+            n.requested.width,
+            n.requested.height,
+            n.actualShortSide,
+            n.actual.width,
+            n.actual.height,
+        )
+    }
+
+    /** v0.12.3 (PONTO 1): the same notice, worded for the finished export. */
+    private fun sizeDoneNote(negotiated: ExportFrame.Negotiated?): String? {
+        val n = negotiated ?: return null
+        if (!n.downgraded) return null
+        return context.getString(
+            R.string.export_size_downgraded_done,
+            n.actualShortSide,
+            n.requestedShortSide,
+            n.requested.width,
+            n.requested.height,
+        )
+    }
+
     // ------------------------------------------------------------------ engine
 
     private suspend fun startTransformer(
@@ -554,6 +691,28 @@ class ExportManager(
                     "transformer completed",
                 )
                 completionDeferred.complete(true)
+            }
+
+            override fun onFallbackApplied(
+                composition: Composition,
+                originalTransformationRequest: TransformationRequest,
+                fallbackTransformationRequest: TransformationRequest,
+            ) {
+                // v0.12.3 (PONTO 1): Media3's own account of what it applied
+                // — the encoder's real output height (Media3 1.4.1 encodes
+                // landscape, so this is the frame's SHORT side) and codec.
+                // It must match the negotiated frame (ExportFrame.negotiate
+                // mirrors DefaultEncoderFactory); a difference is the
+                // evidence to look for in a size report.
+                DiagnosticsLogger.i(
+                    "export", "EXPORT_FALLBACK", exportOp.opId,
+                    "Media3 applied a transformation fallback",
+                    meta = listOf(
+                        "outputHeight" to fallbackTransformationRequest.outputHeight.toString(),
+                        "videoMimeType" to (fallbackTransformationRequest.videoMimeType ?: "inferred"),
+                        "negotiated" to (sizePlan?.actual?.let { "${it.width}x${it.height}" } ?: "-"),
+                    ),
+                )
             }
 
             override fun onError(
@@ -690,7 +849,7 @@ class ExportManager(
                 Transformer.PROGRESS_STATE_NO_TRANSFORMATION -> 100
                 else -> 0
             }
-            emit(State.Running(pct))
+            emit(State.Running(pct, sizeNote(sizePlan)))
             // Stage H evidence at 10% steps (NOT every 250 ms callback —
             // keeps the log bounded and the export fast).
             val step = pct / 10 * 10
@@ -771,6 +930,11 @@ class ExportManager(
         file: File,
         plannedDurationMs: Long,
         videoOptions: VideoOptions? = null,
+        /**
+         * v0.12.3 (PONTO 1): the short side the file MUST have — the
+         * negotiated frame's (defaults to the preset when not given).
+         */
+        expectedShortSide: Int? = null,
     ): Boolean = runCatching {
         val retriever = MediaMetadataRetriever()
         try {
@@ -811,7 +975,7 @@ class ExportManager(
                         durationMs = duration,
                         fileSizeBytes = file.length(),
                     ),
-                    requestedHeight = videoOptions.resolution.targetHeight,
+                    requestedHeight = expectedShortSide ?: videoOptions.resolution.targetHeight,
                     requestedFps = videoOptions.fps.fps,
                     requestedCodecMime = videoOptions.codec.mime,
                     requestedBitrateBps = videoOptions.bitrate.bps.toLong(),
@@ -829,12 +993,36 @@ class ExportManager(
             // PR#34 (ponto 2): the playable gate. A file that decodes, has
             // video and a plausible duration is NEVER discarded because of
             // fps/bitrate drift — those are warnings (in pendingDetail).
-            hasVideo && duration > 0 && plausible && encodedOkBool
+            // v0.12.3 (PONTO 1 — «a mensagem de erro tem de dizer a causa
+            // real»): the user-facing cause of a verification failure.
+            val playable = hasVideo && duration > 0 && plausible && encodedOkBool
+            verifyCause = if (playable) {
+                null
+            } else {
+                when {
+                    !hasVideo -> context.getString(R.string.export_verify_no_video)
+                    duration <= 0 || !plausible -> context.getString(
+                        R.string.export_verify_duration,
+                        duration / 1000.0,
+                        plannedDurationMs / 1000.0,
+                    )
+                    else -> buildList {
+                        verdict?.resolutionMismatch?.let { (got, want) ->
+                            add(context.getString(R.string.export_verify_res_mismatch, got, want))
+                        }
+                        verdict?.codecMismatch?.let { (got, want) ->
+                            add(context.getString(R.string.export_verify_codec_mismatch, got, want))
+                        }
+                    }.joinToString(" ").ifBlank { pendingDetail ?: "" }
+                }
+            }
+            playable
         } finally {
             runCatching { retriever.release() }
         }
     }.onFailure {
         pendingDetail = "verify exception: ${it.javaClass.simpleName}"
+        verifyCause = context.getString(R.string.export_verify_exception, it.javaClass.simpleName)
     }.getOrDefault(false)
 
     private fun destinationSize(uri: Uri): Long = runCatching {

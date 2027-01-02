@@ -314,8 +314,11 @@ class ExportService : Service() {
             ExportManager.Failure.DECODING -> R.string.error_decoding
             ExportManager.Failure.MUXING -> R.string.error_muxing
             ExportManager.Failure.EXPORT_ERROR -> R.string.error_export_failed
-            ExportManager.Failure.COPY_ERROR -> R.string.error_file_unreadable
+            // v0.12.3 (RONDA 6, PONTO 1): the real cause — a copy failure is
+            // a write failure; a verification failure is its own category.
+            ExportManager.Failure.COPY_ERROR -> R.string.error_copy_failed
             ExportManager.Failure.VALIDATION_FAILED -> R.string.error_no_video
+            ExportManager.Failure.VERIFY_FAILED -> R.string.error_verify_failed
             null, ExportManager.Failure.GENERIC -> R.string.error_generic
         },
     )

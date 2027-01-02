@@ -469,6 +469,16 @@
     <!-- v0.12.2 (RONDA 5, PONTO 10): last export failure kept outside the rotation -->
     <string name="export_failed_detail">Detail: %s</string>
     <string name="export_failed_op">Record %1$s — kept in Diagnostics (last export failure).</string>
+    <!-- v0.12.3 (RONDA 6, PONTO 1): 720p/1080p/2K = the SHORT side; a lowered export says so; the real cause of a failure. -->
+    <string name="export_size_downgraded">This device cannot encode %1$dp (%2$d×%3$d). Exporting at %4$dp (%5$d×%6$d) instead.</string>
+    <string name="export_size_downgraded_done">Exported at %1$dp instead of %2$dp: this device’s encoder does not support %3$d×%4$d.</string>
+    <string name="error_verify_failed">The exported file does not match what you asked for.</string>
+    <string name="error_copy_failed">The file could not be saved to the chosen location.</string>
+    <string name="export_verify_no_video">The exported file has no video track.</string>
+    <string name="export_verify_duration">The exported duration is %1$.1f s; about %2$.1f s was expected.</string>
+    <string name="export_verify_res_mismatch">The exported resolution has a %1$d px short side; %2$d px was requested.</string>
+    <string name="export_verify_codec_mismatch">The exported codec is %1$s; %2$s was requested.</string>
+    <string name="export_verify_exception">The exported file could not be inspected (%1$s).</string>
     <string name="diag_last_export_failure">Last export failed: %1$s</string>
     <string name="diag_copy_last_failure">Copy last export failure</string>
 </resources>
