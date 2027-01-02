@@ -34,9 +34,12 @@ import com.onevideog.editor.ui.common.OvgTopBar
  * persisted), default export resolution (pre-selected on the export screen),
  * about.
  *
- * v0.12.0 (chama): this is the app's ONLY LIGHT screen (the theme flips to
- * the paper scheme here — MainActivity PosterLight); everything else is
- * dark by default. Every setting has a real effect:
+ * v0.12.0 (chama): this was the app's ONLY LIGHT screen (the theme flipped
+ * to the paper scheme here). v0.12.2 (RONDA 5, PONTO 5 — «Definições em
+ * escuro, como o início»): it is DARK like every other screen — the same
+ * radial vignette and the same dark Material scheme (MainActivity
+ * PosterDark); the screen paints its background from LocalPosterVignette
+ * like Início/Projetos. Every setting has a real effect:
  *  - Language   -> AppCompatDelegate.setApplicationLocales (persisted)
  *  - Resolution -> initial selection on the Export screen
  *  - Animações  -> the hero flame runs animated or freezes its static frame
@@ -53,7 +56,9 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            // v0.12.2 (PONTO 5): o fundo segue o TEMA (a vinheta escura, como
+            // o Início) — era a cor sólida do esquema.
+            .background(com.onevideog.editor.ui.theme.LocalPosterVignette.current),
     ) {
         OvgTopBar(title = stringResource(R.string.settings), onBack = onBack)
         Column(

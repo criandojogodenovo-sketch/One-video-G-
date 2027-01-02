@@ -36,8 +36,8 @@ import com.onevideog.editor.ui.theme.SystemBarsColor
  * locales (AppCompatDelegate) work down to API 24 with autoStoreLocales.
  *
  * v0.12.0 (chama): ESCURO por defeito — Início, Projetos, Editor e
- * Exportação usam a vinheta escura (#1D1B1A → #0A0909); apenas as
- * DEFINIÇÕES mantêm o papel claro (leitura de texto longo). O night mode
+ * Exportação usam a vinheta escura (#1D1B1A → #0A0909); v0.12.2 (PONTO 5):
+ * as DEFINIÇÕES também (todos os ecrãs escuros). O night mode
  * do AppCompat fica em NO (recursos XML claros onde a app é clara); os
  * ecrãs pintam as barras de sistema através de [SystemBarsColor].
  */
@@ -87,6 +87,7 @@ val LocalSettings = staticCompositionLocalOf<SettingsRepository> {
 /**
  * v0.12.0: a atmosfera DEFAULT — escuro (Início, Projetos, Editor,
  * Exportação) + barras de sistema escuras.
+ * v0.12.2 (PONTO 5): também as Definições — TODOS os ecrãs são escuros.
  */
 @Composable
 private fun PosterDark(content: @Composable () -> Unit) {
@@ -96,7 +97,12 @@ private fun PosterDark(content: @Composable () -> Unit) {
     }
 }
 
-/** v0.12.0: só as DEFINIÇÕES — papel claro + barras claras. */
+/**
+ * v0.12.0: só as DEFINIÇÕES — papel claro + barras claras.
+ * v0.12.2 (PONTO 5): sem chamadores — as Definições passaram a escuras;
+ * mantém-se (nenhuma função desaparece) para uma eventual preferência de
+ * tema claro.
+ */
 @Composable
 private fun PosterLight(content: @Composable () -> Unit) {
     OvgTheme(darkTheme = false) {
@@ -186,9 +192,15 @@ private fun OvgNavHost(
             }
         }
         composable("settings") {
-            // v0.12.0: as Definições são o ÚNICO ecrã claro (leitura de
+            // v0.12.0: as Definições eram o ÚNICO ecrã claro (leitura de
             // texto longo, luz do dia) — todo o resto é escuro.
-            PosterLight {
+            // v0.12.2 (RONDA 5, PONTO 5 — «Definições em escuro, como o
+            // início»): as Definições passam a ESCURAS como o Início/Projetos
+            // (vinheta radial #1D1B1A → #0A0909, texto #FAF8F5) — o salto
+            // claro→escuro ao abrir a página desaparece. O esquema claro
+            // ([PosterLightScheme]) mantém-se definido (nenhuma função
+            // desaparece); [PosterLight] fica sem chamadores.
+            PosterDark {
                 SettingsScreen(
                     settings = settings,
                     onBack = { backSafely(navController) },
