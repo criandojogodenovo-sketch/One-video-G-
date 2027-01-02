@@ -2,8 +2,10 @@
 
 Base: `feat/flame-interface-v0.12.0` (PR #34, 12b1bb8, versionCode 36).
 Entrega: **mesma branch** (PR #34, **SEM MERGE**) — 10 commits, UM POR PONTO,
-mais um commit de versão/documentação. versionCode **37**, versionName
-**0.12.2** (CI: `APP_VERSION 0.12.2`).
+mais os commits de versão/documentação. versionCode **37**, versionName
+**0.12.2** (CI: `APP_VERSION 0.12.2`). CI **verde** no HEAD da branch
+(`Android Release APK`: testes, APK assinado, verificação da assinatura);
+os 10 commits dos pontos compilam cada um por si (verificados um a um).
 
 Suíte: `testReleaseUnitTest` **969 testes / 0 falhas** (848 na base + 121
 novos; **nenhum teste removido**; 1 ficheiro de teste existente alterado —
@@ -162,8 +164,12 @@ Google Fonts as publica; não são OFL) — o texto integral de cada família no
 As 4 letras já existentes (Inter Tight, Noto Sans Mono, Noto Serif) já traziam
 as suas 3 licenças OFL na base — ficam: 25 ficheiros no total.
 
-**Aumento do APK** (assembleRelease local, sem assinar): 15 055 070 B →
-16 259 771 B = **+1 204 701 B (+1,15 MiB, +8,0%)**, já com o ícone novo.
+**Aumento do APK** — duas medições, a mesma conclusão: (a) builds LOCAIS
+sem assinar: 15 055 070 B → 16 259 771 B = +1 204 701 B (+8,0%); (b) os APKs
+**ASSINADOS do CI** (v0.12.1 vs v0.12.2, o mesmo certificado):
+15 063 262 B → 16 284 947 B = **+1 221 685 B (+1,17 MiB, +8,1%)**. Do
+aumento, ~1,10 MB são os 38 TTF dentro do APK (2,11 MB em disco) e ~49 KB as
+22 licenças; o resto é o ícone novo e o código.
 
 **Selector** (folha glass, visual Flame): pesquisa sem acentos, categorias
 (Sistema/Sans/Serif/Destaque/Manuscritas/Outras), Favoritos, Recentes (6),
