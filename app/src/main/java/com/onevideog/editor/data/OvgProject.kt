@@ -200,8 +200,14 @@ enum class TextFontFamily(val id: String) {
     SANS("sans"), SERIF("serif"), MONO("monospace"), CONDENSED("sans-serif-condensed");
 
     companion object {
-        fun fromId(id: String?): TextFontFamily =
-            entries.firstOrNull { it.id == id } ?: SANS
+        fun fromId(id: String?): TextFontFamily = fromIdOrNull(id) ?: SANS
+
+        /**
+         * v0.12.2 (RONDA 5, PONTO 8): the system family for [id], or null when
+         * the id is NOT a system family (a bundled `font:` or an imported
+         * `import:` id — see FontCatalog). Keeps [fromId] unchanged.
+         */
+        fun fromIdOrNull(id: String?): TextFontFamily? = entries.firstOrNull { it.id == id }
     }
 }
 

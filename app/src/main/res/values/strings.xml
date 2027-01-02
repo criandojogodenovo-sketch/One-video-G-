@@ -440,4 +440,30 @@
     <string name="export_video">Export video</string>
     <string name="export_fps_note">FPS applies to image-based compositions; video clips keep their source FPS (Media3 1.4.1)</string>
     <string name="export_hidden_layers_note">Hidden layers (eye) are PREVIEW-only — the exported file keeps them. Unhide to exclude.</string>
+    <!-- v0.12.2 (RONDA 5, PONTO 8): font picker + import -->
+    <string name="font_picker_title">Font</string>
+    <string name="font_search_hint">Search fonts</string>
+    <string name="font_cat_all">All</string>
+    <string name="font_cat_favorites">Favourites</string>
+    <string name="font_cat_system">System</string>
+    <string name="font_cat_sans">Sans</string>
+    <string name="font_cat_serif">Serif</string>
+    <string name="font_cat_display">Display</string>
+    <string name="font_cat_handwriting">Handwriting</string>
+    <string name="font_cat_other">Other</string>
+    <string name="font_recentes">Recent</string>
+    <string name="font_import">Import font (.ttf, .otf, .zip)</string>
+    <string name="font_import_hint">Fonts are copied into the app. Bundled font licences are listed under About.</string>
+    <string name="font_import_ok">%d font(s) imported</string>
+    <string name="font_import_partial">%d imported, %d rejected: %s</string>
+    <string name="font_import_rejected">Nothing imported: %s</string>
+    <string name="font_reject_not_font">not a .ttf/.otf font</string>
+    <string name="font_reject_too_big">file too big</string>
+    <string name="font_reject_zip_empty">the zip has no fonts</string>
+    <string name="font_reject_too_many">too many fonts in the zip</string>
+    <string name="font_reject_bad_path">invalid path in the zip</string>
+    <string name="font_reject_corrupt">invalid or corrupt font</string>
+    <string name="font_delete">Delete imported font</string>
+    <string name="font_missing_warning">“%s” is not available — using the default font.</string>
+    <string name="font_licenses_title">Font licences</string>
 </resources>

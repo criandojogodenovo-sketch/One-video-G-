@@ -440,4 +440,30 @@
     <string name="export_video">Exportar vídeo</string>
     <string name="export_fps_note">O FPS aplica-se a composições de imagem; clipes de vídeo mantêm o FPS da fonte (Media3 1.4.1)</string>
     <string name="export_hidden_layers_note">Camadas ocultas (olho) são só do PREVIEW — o ficheiro exportado mantém-nas. Reative para as ver.</string>
+    <!-- v0.12.2 (RONDA 5, PONTO 8): selector de letras + importação -->
+    <string name="font_picker_title">Tipo de letra</string>
+    <string name="font_search_hint">Pesquisar letras</string>
+    <string name="font_cat_all">Todas</string>
+    <string name="font_cat_favorites">Favoritos</string>
+    <string name="font_cat_system">Sistema</string>
+    <string name="font_cat_sans">Sans</string>
+    <string name="font_cat_serif">Serif</string>
+    <string name="font_cat_display">Destaque</string>
+    <string name="font_cat_handwriting">Manuscritas</string>
+    <string name="font_cat_other">Outras</string>
+    <string name="font_recentes">Recentes</string>
+    <string name="font_import">Importar letra (.ttf, .otf, .zip)</string>
+    <string name="font_import_hint">As letras são copiadas para a app. Licenças das letras incluídas em Acerca.</string>
+    <string name="font_import_ok">%d letra(s) importada(s)</string>
+    <string name="font_import_partial">%d importada(s), %d rejeitada(s): %s</string>
+    <string name="font_import_rejected">Nada importado: %s</string>
+    <string name="font_reject_not_font">não é uma letra .ttf/.otf</string>
+    <string name="font_reject_too_big">ficheiro demasiado grande</string>
+    <string name="font_reject_zip_empty">o zip não tem letras</string>
+    <string name="font_reject_too_many">demasiadas letras no zip</string>
+    <string name="font_reject_bad_path">caminho inválido no zip</string>
+    <string name="font_reject_corrupt">letra inválida ou corrompida</string>
+    <string name="font_delete">Apagar letra importada</string>
+    <string name="font_missing_warning">“%s” não está disponível — a usar a letra predefinida.</string>
+    <string name="font_licenses_title">Licenças das letras</string>
 </resources>

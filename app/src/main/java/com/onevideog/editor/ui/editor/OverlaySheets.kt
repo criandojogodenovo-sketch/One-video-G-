@@ -149,9 +149,19 @@ private fun TextCreateSection(viewModel: EditorViewModel) {
     var text by remember { mutableStateOf("") }
     var color by remember { mutableStateOf(TEXT_COLORS.first()) }
     var bg by remember { mutableStateOf(BG_COLORS.first()) }
-    var family by remember { mutableStateOf(TextFontFamily.SANS) }
+    // v0.12.2 (RONDA 5, PONTO 8): the font is any catalog id (the 4 system
+    // families, the bundled ones, the imported ones) — picked in the sheet.
+    var familyId by remember { mutableStateOf(TextFontFamily.SANS.id) }
+    var showFontPicker by remember { mutableStateOf(false) }
     var bold by remember { mutableStateOf(true) }
     var italic by remember { mutableStateOf(false) }
+    if (showFontPicker) {
+        FontPickerSheet(
+            selectedId = familyId,
+            onPick = { familyId = it; showFontPicker = false },
+            onDismiss = { showFontPicker = false },
+        )
+    }
 
     OutlinedTextField(
         value = text,
@@ -169,30 +179,9 @@ private fun TextCreateSection(viewModel: EditorViewModel) {
         color = MaterialTheme.colorScheme.onSurface,
     )
     ColorSwatchRow(BG_COLORS, bg) { bg = it }
-    Text(
-        stringResource(R.string.text_font),
-        color = MaterialTheme.colorScheme.onSurface,
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextFontFamily.entries.forEach { f ->
-            FilterChip(
-                selected = family == f,
-                onClick = { family = f },
-                label = {
-                    Text(
-                        stringResource(
-                            when (f) {
-                                TextFontFamily.SANS -> R.string.font_sans
-                                TextFontFamily.SERIF -> R.string.font_serif
-                                TextFontFamily.MONO -> R.string.font_mono
-                                TextFontFamily.CONDENSED -> R.string.font_condensed
-                            },
-                        ),
-                    )
-                },
-            )
-        }
-    }
+    // v0.12.2 (PONTO 8): the current font (previewed in its own typeface)
+    // opens the picker — search, categories, recents, favourites, grid.
+    FontRow(selectedId = familyId, missing = false, onOpenPicker = { showFontPicker = true })
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(selected = bold, onClick = { bold = !bold }, label = { Text("B") })
         FilterChip(selected = italic, onClick = { italic = !italic }, label = { Text("I") })
@@ -203,7 +192,7 @@ private fun TextCreateSection(viewModel: EditorViewModel) {
             viewModel.addTextOverlay(
                 text = text.trim(),
                 colorArgb = color,
-                fontFamily = family.id,
+                fontFamily = familyId,
                 bold = bold,
                 italic = italic,
                 sizeFrac = 0.07f,
@@ -307,29 +296,23 @@ private fun TextContentSection(viewModel: EditorViewModel, overlay: OverlayItem)
     ColorSwatchRow(BG_COLORS, overlay.bgArgb) { c ->
         viewModel.updateOverlay(overlay.id) { it.copy(bgArgb = c) }
     }
-    Text(
-        stringResource(R.string.text_font),
-        color = MaterialTheme.colorScheme.onSurface,
+    // v0.12.2 (PONTO 8): the layer's font; a MISSING font (an imported file
+    // that was deleted) renders with the default and is flagged here.
+    var showFontPicker by remember(overlay.id) { mutableStateOf(false) }
+    FontRow(
+        selectedId = overlay.fontFamily,
+        missing = com.onevideog.editor.editor.FontTypefaces.isMissing(overlay.fontFamily),
+        onOpenPicker = { showFontPicker = true },
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextFontFamily.entries.forEach { f ->
-            FilterChip(
-                selected = TextFontFamily.fromId(overlay.fontFamily) == f,
-                onClick = { viewModel.updateOverlay(overlay.id) { it.copy(fontFamily = f.id) } },
-                label = {
-                    Text(
-                        stringResource(
-                            when (f) {
-                                TextFontFamily.SANS -> R.string.font_sans
-                                TextFontFamily.SERIF -> R.string.font_serif
-                                TextFontFamily.MONO -> R.string.font_mono
-                                TextFontFamily.CONDENSED -> R.string.font_condensed
-                            },
-                        ),
-                    )
-                },
-            )
-        }
+    if (showFontPicker) {
+        FontPickerSheet(
+            selectedId = overlay.fontFamily,
+            onPick = { id ->
+                viewModel.updateOverlay(overlay.id) { it.copy(fontFamily = id) }
+                showFontPicker = false
+            },
+            onDismiss = { showFontPicker = false },
+        )
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(
